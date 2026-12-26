@@ -7,7 +7,9 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Xml.Serialization;
 
@@ -174,11 +176,6 @@ sealed class FrameCapture : IDisposable
                 "\" --output_stdout --no_console_stats --no_track_input --no_track_gpu --exclude_dropped --v1_metrics", true),
             EnableRaisingEvents = true
         };
-        next.OutputDataReceived += (sender, e) => {
-            lock (streams) {
-                if (process == next && e.Data != null) Ingest(e.Data);
-            }
-        };
         next.ErrorDataReceived += (sender, e) => {
             if (e.Data != null && process == next) status = e.Data;
         };
@@ -188,11 +185,28 @@ sealed class FrameCapture : IDisposable
         process = next;
         try {
             next.Start();
-            next.BeginOutputReadLine();
+            Stream output = next.StandardOutput.BaseStream;
+            Task.Run(() => ReadOutput(next, output));
             next.BeginErrorReadLine();
         } catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException) {
             Dispose();
             status = ex.Message;
+        }
+    }
+
+    void ReadOutput(Process source, Stream stream)
+    {
+        using (var output = new StreamReader(stream, Encoding.UTF8, true)) {
+            try {
+                string line;
+                while ((line = output.ReadLine()) != null) {
+                    lock (streams) {
+                        if (process != source) break;
+                        Ingest(line);
+                    }
+                }
+            } catch (IOException) { }
+            catch (ObjectDisposedException) { }
         }
     }
 
@@ -202,10 +216,11 @@ sealed class FrameCapture : IDisposable
             ? match.Groups[1].Value.Replace("\"\"", "\"") : match.Groups[2].Value).ToArray();
         if (values.Length == 0) return;
         if (values[0].TrimStart('\uFEFF') == "Application") {
-            columns = values.Select((name, index) => new { name, index }).ToDictionary(item => item.name, item => item.index);
+            columns = values.Select((name, index) => new { name, index })
+                .ToDictionary(item => item.name, item => item.index, StringComparer.OrdinalIgnoreCase);
             return;
         }
-        string time = Field(values, "MsBetweenDisplayChange");
+        string time = Field(values, "msBetweenDisplayChange");
         double duration;
         if (!double.TryParse(time, NumberStyles.Float, CultureInfo.InvariantCulture, out duration) ||
             double.IsInfinity(duration) || !(duration > 0) || Field(values, "Dropped") == "1") return;
@@ -361,18 +376,64 @@ sealed class FrameMeter : ApplicationContext
         if (settings != null) { settings.Activate(); return; }
         var saved = options;
         var position = overlay.Location;
+        var ink = Color.FromArgb(28, 41, 58);
+        var accent = Color.FromArgb(26, 86, 174);
         var window = new Form {
-            Text = "Frame Meter Lite 设置", ClientSize = new Size(500, 535),
-            FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
-            StartPosition = FormStartPosition.CenterScreen, AutoScaleMode = AutoScaleMode.Dpi
+            Text = "Frame Meter Lite 设置", ClientSize = new Size(720, 500), MinimumSize = new Size(650, 455),
+            StartPosition = FormStartPosition.CenterScreen, AutoScaleMode = AutoScaleMode.Dpi,
+            AutoScaleDimensions = new SizeF(96, 96), BackColor = Color.White, ForeColor = ink,
+            Font = new Font("Segoe UI", 9.5f)
         };
+        Font titleFont = new Font(window.Font.FontFamily, 16, FontStyle.Bold);
+        Font mainFont = window.Font;
+        window.Disposed += (sender, e) => { titleFont.Dispose(); mainFont.Dispose(); };
         settings = window;
-        var fields = new TableLayoutPanel {
-            Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 2, AutoScroll = true
+        var body = new Panel { Dock = DockStyle.Fill };
+        var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(24, 18, 24, 10), AutoScroll = true };
+        var sidebar = new FlowLayoutPanel {
+            FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Left, Width = 148,
+            Padding = new Padding(12, 20, 12, 0), BackColor = Color.FromArgb(239, 244, 251)
         };
-        fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 152));
-        fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        window.Controls.Add(fields);
+        var footer = new FlowLayoutPanel {
+            Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft,
+            BackColor = Color.FromArgb(244, 247, 251), Height = 58, Padding = new Padding(12, 10, 12, 0)
+        };
+        body.Controls.Add(content);
+        body.Controls.Add(sidebar);
+        window.Controls.Add(body);
+        window.Controls.Add(footer);
+        sidebar.Controls.Add(new Label { Text = "Frame Meter Lite", AutoSize = true, Margin = new Padding(4, 1, 0, 14) });
+        var pages = new List<TableLayoutPanel>();
+        var navigation = new List<Button>();
+        Func<string, TableLayoutPanel> page = (name) => {
+            var table = new TableLayoutPanel {
+                Dock = DockStyle.Top, ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink
+            };
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 136));
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            var title = new Label { Text = name, Font = titleFont, AutoSize = true, Margin = new Padding(0, 0, 0, 14) };
+            table.Controls.Add(title, 0, 0);
+            table.SetColumnSpan(title, 2);
+            table.RowCount = 1;
+            content.Controls.Add(table);
+            pages.Add(table);
+
+            var button = new Button { Text = name, TextAlign = ContentAlignment.MiddleLeft, Width = 124, Height = 36 };
+            StyleButton(button, false);
+            button.FlatAppearance.BorderSize = 0;
+            sidebar.Controls.Add(button);
+            navigation.Add(button);
+            button.Click += (sender, e) => {
+                for (int i = 0; i < pages.Count; i++) {
+                    bool current = pages[i] == table;
+                    pages[i].Visible = current;
+                    navigation[i].BackColor = current ? Color.FromArgb(216, 232, 253) : sidebar.BackColor;
+                    navigation[i].ForeColor = current ? accent : ink;
+                }
+                content.ScrollControlIntoView(table);
+            };
+            return table;
+        };
 
         var textOnly = new CheckBox { Checked = saved.TextOnly, Text = "透明纯文字" };
         var cpu = new CheckBox { Checked = saved.Cpu, Text = "CPU", AutoSize = true };
@@ -412,11 +473,14 @@ sealed class FrameMeter : ApplicationContext
         var percent = new CheckBox { Checked = saved.FpsPercent, Text = "显示为目标百分比", AutoSize = true };
         var status = new Label { AutoEllipsis = true, Dock = DockStyle.Fill };
         var pickStatus = new Label { AutoSize = true, Text = "可直接输入 .exe，或按住「拖到窗口」拖到游戏上松手。" };
-        var commands = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         var save = new Button { Text = "保存并锁定", AutoSize = true };
-        var cancel = new Button { Text = "取消" };
-        commands.Controls.AddRange(new Control[] { save, cancel });
+        var cancel = new Button { Text = "取消", AutoSize = true };
+        foreach (var button in new[] { selectColor, selectOutline, reloadProcesses, picker, cancel, save })
+            StyleButton(button, button == save);
+        footer.Controls.Add(save);
+        footer.Controls.Add(cancel);
 
+        var fields = page("浮窗外观");
         Action<string, Control> row = (name, control) => {
             int index = fields.RowCount++;
             fields.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -426,20 +490,22 @@ sealed class FrameMeter : ApplicationContext
             fields.Controls.Add(control, 1, index);
         };
         row("显示模式", textOnly);
-        row("监控指标", indicators);
-        row("指标名称", names);
         row("字体", font);
         row("字号", size);
         row("文字颜色", selectColor);
         row("文字描边", outline);
         row("描边粗细（像素）", outlineSize);
         row("描边颜色", selectOutline);
-        row("游戏进程名", processes);
-        row("", pickStatus);
+        fields = page("监控指标");
+        row("显示指标", indicators);
+        row("指标名称", names);
         row("帧率单位", percent);
         row("目标 FPS", target);
+        fields = page("游戏采集");
+        row("游戏进程名", processes);
+        row("", pickStatus);
         row("采集状态", status);
-        row("", commands);
+        window.Shown += (sender, e) => navigation[0].PerformClick();
 
         Action preview = () => {
             options = new Options {
@@ -554,6 +620,18 @@ sealed class FrameMeter : ApplicationContext
     {
         value = value.Trim().TrimEnd(':', '：');
         return value.Length == 0 ? fallback : value;
+    }
+
+    static void StyleButton(Button button, bool primary)
+    {
+        button.FlatStyle = FlatStyle.Flat;
+        button.UseVisualStyleBackColor = false;
+        button.BackColor = primary ? Color.FromArgb(26, 86, 174) : Color.FromArgb(245, 248, 252);
+        button.ForeColor = primary ? Color.White : Color.FromArgb(28, 41, 58);
+        button.FlatAppearance.BorderColor = primary ? button.BackColor : Color.FromArgb(204, 216, 231);
+        button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(20, 72, 153) : Color.FromArgb(228, 238, 252);
+        button.Padding = new Padding(6, 2, 6, 2);
+        button.MinimumSize = new Size(0, 31);
     }
 
     static void PopulateProcesses(ComboBox field)
