@@ -7,9 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Xml.Serialization;
 
@@ -32,69 +30,132 @@ static class Native
 sealed class FrameCapture : IDisposable
 {
     static readonly Regex Csv = new Regex("(?:^|,)(?:\"((?:[^\"]|\"\")*)\"|([^,]*))", RegexOptions.Compiled);
-    readonly Stopwatch clock = Stopwatch.StartNew();
+    readonly Func<long> now;
+    readonly Func<string, bool> targetExists;
+    readonly StartCapture launch;
     readonly Dictionary<string, Queue<Tuple<long, double>>> streams = new Dictionary<string, Queue<Tuple<long, double>>>();
+    const int MaxStreams = 64, MaxFramesPerStream = 12000;
     Dictionary<string, int> columns;
-    Process process;
-    string session;
-    readonly string binary = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PresentMon.exe");
-    volatile string status = "";
-    public string Status { get { return status; } }
+    ICaptureChild process;
+    string target = "", failure = "";
+    string childError;
+    long nextProbe, nextAttempt, started, lastFrame = -1, generation, nextPrune;
+    int delay = 1000;
+    bool present, outputClosed, stopping, disposed;
+    internal int Revision { get; private set; }
+    public string Status { get; private set; } = "请填写游戏进程名";
 
-    ProcessStartInfo Command(string args, bool pipe)
+    internal FrameCapture() : this(CreateClock(), CaptureChild.TargetExists, CaptureChild.Start) { }
+
+    static Func<long> CreateClock()
     {
-        return new ProcessStartInfo(binary, args) {
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = pipe, RedirectStandardError = pipe
-        };
+        Stopwatch clock = Stopwatch.StartNew();
+        return () => clock.ElapsedMilliseconds;
+    }
+
+    internal FrameCapture(Func<long> now, Func<string, bool> targetExists, StartCapture launch)
+    {
+        this.now = now;
+        this.targetExists = targetExists;
+        this.launch = launch;
     }
 
     public void Start(string target)
     {
-        Dispose();
-        if (string.IsNullOrWhiteSpace(target)) { status = "请填写游戏进程名"; return; }
-        if (target.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || !target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) {
-            status = "请输入游戏的 .exe 文件名";
+        target = (target ?? "").Trim();
+        if (disposed || string.Equals(this.target, target, StringComparison.OrdinalIgnoreCase)) return;
+        Stop();
+        this.target = target;
+        failure = "";
+        present = false;
+        delay = 1000;
+        nextProbe = nextAttempt = now();
+        Tick();
+    }
+
+    internal static bool ValidTarget(string target)
+    {
+        return target.Length > 4 && target.IndexOfAny("<>:\"/\\|?*".ToCharArray()) < 0 &&
+            !target.Any(char.IsControl) && target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal void Tick()
+    {
+        if (disposed) return;
+        long current = now();
+        if (stopping && current >= nextAttempt) {
+            Stop();
+            nextAttempt = current + 1000;
+        }
+        if (stopping) { Status = "正在关闭上一轮采集器"; return; }
+        if (target.Length == 0) { Status = "请填写游戏进程名"; return; }
+        if (!ValidTarget(target)) { Status = "请输入游戏的 .exe 文件名"; return; }
+
+        if (current >= nextProbe) {
+            present = targetExists(target);
+            nextProbe = current + 1000;
+        }
+        if (!present) {
+            Stop();
+            failure = "";
+            delay = 1000;
+            nextAttempt = current;
+            Status = "目标进程未运行或已退出";
             return;
         }
-        session = "FrameMeterLite-" + Process.GetCurrentProcess().Id + "-" + DateTime.UtcNow.Ticks;
-        status = "等待游戏画面";
-        var next = new Process {
-            StartInfo = Command("--session_name " + session + " --process_name \"" + target +
-                "\" --output_stdout --no_console_stats --no_track_input --no_track_gpu --exclude_dropped --v1_metrics", true),
-            EnableRaisingEvents = true
-        };
-        next.ErrorDataReceived += (sender, e) => {
-            if (e.Data != null && process == next) status = e.Data;
-        };
-        next.Exited += (sender, e) => {
-            if (process == next && status == "等待游戏画面") status = "采集器已退出，请检查采集权限";
-        };
-        process = next;
-        try {
-            next.Start();
-            Stream output = next.StandardOutput.BaseStream;
-            Task.Run(() => ReadOutput(next, output));
-            next.BeginErrorReadLine();
-        } catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException) {
-            Dispose();
-            status = ex.Message;
+
+        bool closed;
+        string error;
+        long frame;
+        lock (streams) { closed = outputClosed; error = childError; frame = lastFrame; }
+        if (process != null && (closed || process.HasExited)) {
+            bool starting = frame < 0 && current - started < 5000;
+            string message = starting ? "启动失败，采集器提前退出" : "采集器已退出";
+            Retry(current, error == null ? message : message + "：" + error);
+        }
+        if (process == null && current >= nextAttempt) Begin(current);
+        if (process == null || stopping) {
+            Status = failure.Length == 0 ? "等待采集器启动" : failure + "，将自动重试";
+        } else if (frame >= 0 && current - frame <= 1500) {
+            delay = 1000;
+            Status = "正在采集帧率";
+        } else {
+            Status = current - started < 5000 ? "等待游戏画面" : "采集器运行中，暂未收到新帧";
         }
     }
 
-    void ReadOutput(Process source, Stream stream)
+    void Begin(long current)
     {
-        using (var output = new StreamReader(stream, Encoding.UTF8, true)) {
-            try {
-                string line;
-                while ((line = output.ReadLine()) != null) {
-                    lock (streams) {
-                        if (process != source) break;
-                        Ingest(line);
-                    }
+        started = current;
+        long attempt;
+        lock (streams) { attempt = ++generation; }
+        try {
+            process = launch(target, line => Receive(attempt, line), error => {
+                string detail = error?.Trim();
+                if (string.IsNullOrEmpty(detail)) return;
+                lock (streams) {
+                    if (attempt == generation) childError = detail.Substring(0, Math.Min(120, detail.Length));
                 }
-            } catch (IOException) { }
-            catch (ObjectDisposedException) { }
+            });
+        } catch (Exception ex) when (CaptureChild.ProcessError(ex)) {
+            Retry(current, "启动失败：" + ex.Message);
+        }
+    }
+
+    void Retry(long current, string message)
+    {
+        Stop();
+        failure = message;
+        nextAttempt = current + delay;
+        delay = Math.Min(30000, delay * 2);
+    }
+
+    void Receive(long attempt, string line)
+    {
+        lock (streams) {
+            if (attempt != generation) return;
+            if (line == null) outputClosed = true;
+            else if (!outputClosed) Ingest(line);
         }
     }
 
@@ -104,18 +165,37 @@ sealed class FrameCapture : IDisposable
             ? match.Groups[1].Value.Replace("\"\"", "\"") : match.Groups[2].Value).ToArray();
         if (values.Length == 0) return;
         if (values[0].TrimStart('\uFEFF') == "Application") {
-            columns = values.Select((name, index) => new { name, index })
-                .ToDictionary(item => item.name, item => item.index, StringComparer.OrdinalIgnoreCase);
+            columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for (int index = 0; index < values.Length; index++) columns[values[index]] = index;
             return;
         }
         string time = Field(values, "msBetweenDisplayChange");
         double duration;
         if (!double.TryParse(time, NumberStyles.Float, CultureInfo.InvariantCulture, out duration) ||
             double.IsInfinity(duration) || !(duration > 0) || Field(values, "Dropped") == "1") return;
-        string key = Field(values, "ProcessID") + ":" + Field(values, "SwapChainAddress");
-        Queue<Tuple<long, double>> frames;
-        if (!streams.TryGetValue(key, out frames)) streams[key] = frames = new Queue<Tuple<long, double>>();
-        frames.Enqueue(Tuple.Create(clock.ElapsedMilliseconds, duration));
+        string pid = Field(values, "ProcessID"), chain = Field(values, "SwapChainAddress");
+        if (pid.Length == 0 || chain.Length == 0) return;
+        long received = now();
+        if (lastFrame >= 0 && received - lastFrame > 1500) streams.Clear();
+        if (received >= nextPrune) Prune(received);
+        string key = pid + ":" + chain;
+        if (!streams.TryGetValue(key, out var frames)) {
+            if (streams.Count >= MaxStreams) return;
+            streams[key] = frames = new Queue<Tuple<long, double>>();
+        }
+        lastFrame = received;
+        if (frames.Count == MaxFramesPerStream) frames.Dequeue();
+        frames.Enqueue(Tuple.Create(received, duration));
+    }
+
+    void Prune(long current)
+    {
+        foreach (string key in streams.Keys.ToArray()) {
+            var queue = streams[key];
+            while (queue.Count > 0 && queue.Peek().Item1 < current - 5000) queue.Dequeue();
+            if (queue.Count == 0) streams.Remove(key);
+        }
+        nextPrune = current + 1000;
     }
 
     string Field(string[] fields, string key)
@@ -134,28 +214,24 @@ sealed class FrameCapture : IDisposable
     {
         low = null;
         lock (streams) {
-            long now = clock.ElapsedMilliseconds;
-            long cutoff = now - 5000;
+            if (process == null || outputClosed || stopping || process.HasExited) return null;
+            long now = this.now();
+            Prune(now);
             Queue<Tuple<long, double>> best = null;
             int mostRecent = 0;
             double recentSum = 0;
-            foreach (string key in streams.Keys.ToArray()) {
-                var queue = streams[key];
-                while (queue.Count != 0 && queue.Peek().Item1 < cutoff) queue.Dequeue();
-                if (queue.Count == 0) streams.Remove(key);
-                else {
-                    int recent = 0;
-                    double duration = 0;
-                    foreach (var frame in queue) {
-                        if (now - frame.Item1 > 1500) continue;
-                        recent++;
-                        duration += frame.Item2;
-                    }
-                    if (recent > mostRecent) {
-                        best = queue;
-                        mostRecent = recent;
-                        recentSum = duration;
-                    }
+            foreach (var queue in streams.Values) {
+                int recent = 0;
+                double duration = 0;
+                foreach (var frame in queue) {
+                    if (now - frame.Item1 > 1500) continue;
+                    recent++;
+                    duration += frame.Item2;
+                }
+                if (recent > mostRecent) {
+                    best = queue;
+                    mostRecent = recent;
+                    recentSum = duration;
                 }
             }
             if (best == null) return null;
@@ -168,30 +244,26 @@ sealed class FrameCapture : IDisposable
         }
     }
 
-    public void Dispose()
+    void Stop()
     {
-        Process previous;
         lock (streams) {
-            previous = process;
-            process = null;
+            if (process == null && !outputClosed && childError == null) return;
+            generation++;
+            Revision++;
+            lastFrame = -1;
+            outputClosed = false;
+            childError = null;
             columns = null;
             streams.Clear();
         }
-        if (previous == null) return;
-        try {
-            if (!previous.HasExited) {
-                using (Process stop = Process.Start(Command("--session_name " + session + " --terminate_existing_session", false))) {
-                    if (!stop.WaitForExit(750)) stop.Kill();
-                }
-            }
-        } catch (System.ComponentModel.Win32Exception) {
-        } catch (InvalidOperationException) {
-        } finally {
-            try { if (!previous.HasExited) previous.Kill(); }
-            catch (System.ComponentModel.Win32Exception) { }
-            catch (InvalidOperationException) { }
-            previous.Dispose();
-        }
+        stopping = process != null && !process.Stop();
+        if (!stopping) process = null;
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        Stop();
     }
 }
 
@@ -211,6 +283,7 @@ sealed class FrameMeter : ApplicationContext
     DisplayTemplate display;
     PreviewSurface settingsPreview;
     long lastIdle, lastTotal;
+    int captureRevision;
     bool picking;
 
     [STAThread]
@@ -218,11 +291,7 @@ sealed class FrameMeter : ApplicationContext
     {
         bool restarting = args.Contains(DpiCompatibility.RestartArgument, StringComparer.Ordinal);
         using (var mutex = new System.Threading.Mutex(false, @"Local\FrameMeterLite")) {
-            try {
-                if (!mutex.WaitOne(restarting ? 10000 : 0)) return;
-            } catch (System.Threading.AbandonedMutexException) {
-                // The previous process exited without releasing the mutex. This thread now owns it.
-            }
+            if (!CaptureInstance.TryAcquire(mutex, restarting ? 10000 : 0)) return;
             try {
                 string executable = Assembly.GetExecutingAssembly().Location;
                 if (!restarting && DpiCompatibility.ApplyOnFirstRun(executable) &&
@@ -274,6 +343,11 @@ sealed class FrameMeter : ApplicationContext
 
     void Refresh(bool sampleHistory = false)
     {
+        capture.Tick();
+        if (capture.Revision != captureRevision) {
+            foreach (string key in new[] { "fps", "fps_percent", "low" }) history.Remove(key);
+            captureRevision = capture.Revision;
+        }
         var metrics = new LiveMetrics();
         long idle, kernel, user;
         if (Native.GetSystemTimes(out idle, out kernel, out user)) {
@@ -308,9 +382,10 @@ sealed class FrameMeter : ApplicationContext
 
     protected override void ExitThreadCore()
     {
+        timer.Stop();
+        capture.Dispose();
         if (settings != null) settings.Close();
         timer.Dispose();
-        capture.Dispose();
         tray.Visible = false;
         tray.ContextMenuStrip.Dispose();
         tray.Dispose();
@@ -619,13 +694,12 @@ sealed class FrameMeter : ApplicationContext
         };
 
         var statusTimer = new Timer { Interval = 500 };
-        statusTimer.Tick += (sender, e) => status.Text = capture.Read().HasValue ? "正在采集帧率" : capture.Status;
+        statusTimer.Tick += (sender, e) => status.Text = capture.Status;
         statusTimer.Start();
         bool committed = false;
         save.Click += (sender, e) => {
             string target = process.Text.Trim();
-            if (target.Length > 0 && (target.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
-                !target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))) {
+            if (target.Length > 0 && !FrameCapture.ValidTarget(target)) {
                 MessageBox.Show(window, "请输入任务管理器里显示的 .exe 文件名。", "游戏进程");
                 return;
             }

@@ -72,7 +72,108 @@ static class DisplayTests
                 decoded.Presets[0].Name == "Custom", "Per-item styles and named presets persist");
         }
         CheckPortablePreset();
+        CheckCaptureLifecycle();
         Console.WriteLine(checks + " cross-platform Windows Lite display checks passed.");
+    }
+
+    sealed class TestChild : ICaptureChild
+    {
+        internal Action<string> Output;
+        internal Action<string> Error;
+        internal int Stops;
+        internal bool CanStop = true;
+        internal bool Exited;
+        public bool HasExited { get { return Exited; } }
+        public bool Stop() { Stops++; return CanStop; }
+
+        internal void Feed(int count)
+        {
+            Output("\uFEFFApplication,ProcessID,SwapChainAddress,msBetweenDisplayChange,Dropped");
+            for (int frame = 0; frame < count; frame++) Output("game.exe,42,0xA,10,0");
+        }
+    }
+
+    static void CheckCaptureLifecycle()
+    {
+        long clock = 0;
+        bool running = false, failLaunch = false;
+        int launches = 0;
+        var children = new List<TestChild>();
+        using (var capture = new FrameCapture(() => clock, _ => running, (target, output, error) => {
+            launches++;
+            if (failLaunch) throw new IOException("Missing PresentMon");
+            var child = new TestChild { Output = output, Error = error };
+            children.Add(child);
+            return child;
+        })) {
+            capture.Start("bad/path.exe");
+            Check(launches == 0 && !FrameCapture.ValidTarget("bad\".exe"), "Reject command delimiters in target names");
+            capture.Start("game.exe");
+            Check(launches == 0 && capture.Status.Contains("目标进程"), "Wait for the target before launching");
+            running = true; clock = 1000; capture.Tick();
+            var first = children[0];
+            capture.Start("GAME.EXE");
+            Check(launches == 1 && first.Stops == 0, "Re-selecting same target does not restart capture");
+            first.Feed(110);
+            capture.Tick();
+            Check(capture.Read(true, out var low) == 100 && low == 100, "Read FPS and 1% low from current child");
+            clock = 5000; capture.Tick();
+            Check(capture.Read(true, out low) == null && low == null && first.Stops == 0, "Idle expires FPS without forcing a restart");
+            first.Feed(1);
+            Check(capture.Read(true, out low) == 100 && low == null, "Resumed capture starts a fresh 1% low window");
+            first.Output("game.exe,42,0xA,1000,0");
+            first.Feed(12000);
+            Check(capture.Read(true, out low) == 100 && low == 100, "Frame buffer bounds apply even without periodic reads");
+            first.Exited = true; capture.Tick();
+            Check(first.Stops == 1 && capture.Read() == null && capture.Status.Contains("已退出"), "Unexpected child exit detaches all frames and cleans its own child");
+            first.Feed(100);
+            clock = 5999; capture.Tick();
+            Check(launches == 1, "Unexpected exit honors retry deadline");
+            clock = 6000; failLaunch = true; capture.Tick();
+            Check(launches == 2 && capture.Status.Contains("启动失败"), "Startup error is visible");
+            clock = 6999; capture.Tick();
+            Check(launches == 2, "Consecutive startup failures back off");
+            failLaunch = false; clock = 8000; capture.Tick();
+            var second = children[1];
+            first.Feed(100);
+            Check(launches == 3 && capture.Read() == null, "Callbacks from retired child are ignored");
+            second.CanStop = false;
+            capture.Start("other.exe");
+            Check(launches == 3 && second.Stops > 0, "No replacement starts until predecessor is stopped");
+            second.CanStop = true;
+            clock = 10000; capture.Tick();
+            clock = 11000; capture.Tick();
+            var third = children[2];
+            third.Feed(1);
+            running = false; clock = 12000; capture.Tick();
+            Check(capture.Read() == null && third.Stops == 1 && capture.Status.Contains("目标进程"), "Exiting target stops owned capture and clears samples");
+            running = true; clock = 13000; capture.Tick();
+            var fourth = children[3];
+            fourth.Output(null);
+            capture.Tick();
+            Check(fourth.Stops == 1 && capture.Read() == null, "Unexpected stdout closure retires the capture");
+            clock = 16000; capture.Tick();
+            var finalChild = children[4];
+            int beforeExit = launches;
+            capture.Dispose();
+            clock = 20000; capture.Tick();
+            Check(finalChild.Stops == 1 && launches == beforeExit && capture.Read() == null, "Exit stops capture and disables retries");
+        }
+        using (var mutex = new Mutex()) {
+            Check(CaptureInstance.TryAcquire(mutex, 0), "First instance owns acquisition lock");
+            bool acquired = true;
+            var duplicate = new Thread(() => {
+                acquired = CaptureInstance.TryAcquire(mutex, 0);
+                if (acquired) mutex.ReleaseMutex();
+            });
+            duplicate.Start(); duplicate.Join();
+            Check(!acquired, "A different instance cannot take an owned lock");
+            mutex.ReleaseMutex();
+            duplicate = new Thread(() => { acquired = CaptureInstance.TryAcquire(mutex, 0); });
+            duplicate.Start(); duplicate.Join();
+            Check(acquired && CaptureInstance.TryAcquire(mutex, 0), "A later instance recovers an abandoned lock");
+            mutex.ReleaseMutex();
+        }
     }
 
     static void CheckPortablePreset()

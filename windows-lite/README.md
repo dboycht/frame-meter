@@ -42,6 +42,12 @@ GPU {gpu} · CPU {cpu}
 bash windows-lite/build.sh /path/to/dotnet /path/to/csc.dll /path/to/net48 /path/to/presentmon
 ```
 
+## 采集状态与恢复
+
+「游戏采集」显示目标未运行、等待首帧、采集中、暂时无新帧、采集器退出和启动失败等状态。超过 1.5 秒没有新帧时，浮窗用横线表示当前 FPS 不可用，恢复后重新积累 1% Low 样本。短暂静止或切出游戏会继续等待。采集器异常退出或输出中断时会自动重试，从 1 秒逐步延长到最多 30 秒。
+
+每个 Frame Meter Lite 实例只管理自己启动的 PresentMon，正常退出或切换目标时清理自己创建的 ETW 会话。强制结束 Frame Meter Lite 时，Windows 可能来不及执行退出清理。
+
 ## 跨平台显示预设
 
 在「设置 → 显示预设」使用「导入 JSON」预览显示草稿，检查后点「保存并锁定」应用。「导出当前」可共享当前草稿。格式与[原生 macOS 版](../macos-lite/README.md)相同，文件最多 32 KiB。便携格式最多 10 项，每项模板最多 200 个字符，整体模板最多 10 行、900 字符。Windows 本地模板仍可使用原有的 12 行上限。
