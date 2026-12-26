@@ -17,33 +17,47 @@ final class Telemetry {
     private let volume = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
     private var lastCPU: CPUTicks?
     private var lastOptionalRead: TimeInterval = -.infinity
-    private var battery: Double?
+    private var lastBatteryRead: TimeInterval = -.infinity
+    private var lastSwapRead: TimeInterval = -.infinity
+    private var battery: (level: Double?, state: PowerState?)?
     private var disk: (used: UInt64, total: UInt64)?
+    private var swap: (used: UInt64, total: UInt64)?
     private let network = NetworkTelemetry()
 
     deinit { mach_port_deallocate(mach_task_self_, host) }
 
     func pause() {
         lastCPU = nil
+        lastBatteryRead = -.infinity
+        lastSwapRead = -.infinity
         network.reset()
     }
 
-    func sample(optional: Bool, network enabled: Bool = false) -> Sample {
+    func sample(optional: Bool, network enabled: Bool = false, health: Bool = false) -> Sample {
         let cpu = cpuTicks()
         let usage = cpu.flatMap { current in lastCPU.flatMap { current.usage(since: $0) } }
         lastCPU = cpu
         let memory = memoryUsage()
         let now = ProcessInfo.processInfo.systemUptime
+        if (optional || health) && now - lastBatteryRead >= 5 {
+            battery = batteryReading()
+            lastBatteryRead = now
+        }
         if optional && now - lastOptionalRead >= 15 {
-            battery = batteryLevel()
             disk = diskUsage()
             lastOptionalRead = now
+        }
+        if health && now - lastSwapRead >= 2 {
+            swap = swapUsage()
+            lastSwapRead = now
         }
         if !enabled { network.reset() }
         let rate = enabled ? network.sample(at: now) : nil
         return Sample(cpu: usage, memoryUsed: memory?.used, memoryTotal: memory?.total,
-                      battery: optional ? battery : nil, diskUsed: optional ? disk?.used : nil,
-                      diskTotal: optional ? disk?.total : nil, download: rate?.download, upload: rate?.upload)
+                      battery: optional ? battery?.level : nil, diskUsed: optional ? disk?.used : nil,
+                      diskTotal: optional ? disk?.total : nil, download: rate?.download, upload: rate?.upload,
+                      thermal: health ? ProcessInfo.processInfo.thermalState : nil, power: health ? battery?.state : nil,
+                      swapUsed: health ? swap?.used : nil, swapTotal: health ? swap?.total : nil)
     }
 
     private func cpuTicks() -> CPUTicks? {
@@ -78,17 +92,47 @@ final class Telemetry {
         return (min(total, pages * UInt64(pageSize)), total)
     }
 
-    private func batteryLevel() -> Double? {
+    private func batteryReading() -> (level: Double?, state: PowerState?)? {
         guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let sources = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
+        var missingDescription = false
         for source in sources {
             guard let description = IOPSGetPowerSourceDescription(blob, source)?.takeUnretainedValue() as? [String: Any],
-                  description[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
-                  let current = description[kIOPSCurrentCapacityKey] as? Int,
-                  let maximum = description[kIOPSMaxCapacityKey] as? Int, maximum > 0 else { continue }
-            return min(1, max(0, Double(current) / Double(maximum)))
+                  let type = description[kIOPSTypeKey] as? String else {
+                missingDescription = true
+                continue
+            }
+            guard type == kIOPSInternalBatteryType else { continue }
+            var level: Double?
+            if let current = description[kIOPSCurrentCapacityKey] as? Int,
+               let maximum = description[kIOPSMaxCapacityKey] as? Int, maximum > 0 {
+                level = min(1, max(0, Double(current) / Double(maximum)))
+            }
+            return (level, Self.powerState(source: description[kIOPSPowerSourceStateKey] as? String,
+                                           charging: description[kIOPSIsChargingKey] as? Bool))
         }
-        return nil
+        return missingDescription ? nil : (nil, .notApplicable)
+    }
+
+    static func powerState(source: String?, charging: Bool?) -> PowerState? {
+        switch source {
+        case kIOPSACPowerValue: return charging == true ? .charging : .external
+        case kIOPSBatteryPowerValue: return .battery
+        default: return nil
+        }
+    }
+
+    private func swapUsage() -> (used: UInt64, total: UInt64)? {
+        var usage = xsw_usage()
+        var size = MemoryLayout<xsw_usage>.size
+        guard sysctlbyname("vm.swapusage", &usage, &size, nil, 0) == 0,
+              size == MemoryLayout<xsw_usage>.size else { return nil }
+        return Self.validSwap(used: usage.xsu_used, total: usage.xsu_total)
+    }
+
+    static func validSwap(used: UInt64, total: UInt64) -> (used: UInt64, total: UInt64)? {
+        guard used <= total else { return nil }
+        return (used, total)
     }
 
     private func diskUsage() -> (used: UInt64, total: UInt64)? {

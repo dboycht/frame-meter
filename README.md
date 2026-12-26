@@ -9,6 +9,16 @@ Frame Meter 是一个支持鼠标穿透的桌面性能浮窗。Windows 显示指
 - **Linux**：通过下方源码命令启动，需要支持托盘图标的桌面环境。建议在 X11 下验收拖动和位置还原。Wayland 合成器可以限制普通应用的窗口定位。
 - **游戏 FPS**：在 Windows 设置中填入任务管理器「详细信息」里看到的可执行文件名，例如 `game.exe`，然后保存。便携包会查找同目录的 PresentMon。源码运行时，可在设置里选择从 Intel 下载的命令行 EXE。采集权限不足时，检查账户的 Performance Log Users 组成员资格，或以管理员身份启动再试。[PresentMon 下载](https://github.com/GameTechDev/PresentMon/releases) · [采集选项](https://github.com/GameTechDev/PresentMon/blob/main/README-ConsoleApplication.md)
 
+## Lite 1.0.3 双端验收
+
+本地构建包位于项目的 `out/`。完整解压后再启动。
+
+| 平台 | 构建包 | 实机检查 |
+| --- | --- | --- |
+| Windows x64 | `out/frame-meter-1.0.3-lite-windows-x64.zip` | 在 150% 缩放下检查设置和浮窗清晰度。进 Minecraft，切换两档帧率上限，对照 FPS 和 1% Low，退出后看读数是否及时清空，重进后看采集是否恢复。检查 GPU、显存和内存的同口径读数。 |
+| Apple Silicon Mac | `out/frame-meter-1.0.3-macos-lite-arm64.zip` | 从菜单栏打开设置，勾选热状态、交换空间和电池供电，检查浮窗文字。对照活动监视器的交换空间已用值，有内置电池时检查插拔电源后的显示。在独立显示项中试用文字、条形、仪表盘和趋势。 |
+| 两端 | [示例显示预设](test/fixtures/frame-meter-display.json) | 导入后先预览，取消检查原设置，保存后重开核对样式和位置。拖动只在设置打开时检查，锁定后检查点击与滚轮穿透。 |
+
 ## 交互设计
 
 在「浮窗外观」勾选「纯文字」，桌面只显示左对齐的读数，例如 `CPU: 32%` 和 `FPS: 90`。如需显示帧率达成率，打开「监控指标」里的「帧率显示为目标百分比」，填入目标 FPS。实际帧率除以目标帧率后换算为百分比，超过目标时可高于 100%。

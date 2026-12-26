@@ -107,7 +107,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
         editor.addArrangedSubview(scrollingEditor)
         scrollingEditor.widthAnchor.constraint(equalTo: editor.widthAnchor).isActive = true
 
-        let captions = ["CPU", "内存占用", "已用内存", "物理内存", "内存容量", "电池", "启动卷", "网络下行", "网络上行"]
+        let captions = ["CPU", "内存占用", "已用内存", "物理内存", "内存容量", "电池", "启动卷", "网络下行", "网络上行",
+                        "系统热状态", "交换空间", "电池供电"]
         tokens.addItems(withTitles: zip(Template.tokens, captions).map { "{\($0.0)}  \($0.1)" })
         let actions = NSStackView(views: [tokens, button("插入", #selector(insertToken)), button("示例", #selector(example)),
                                           button("恢复自动", #selector(clearTemplate))])
@@ -127,7 +128,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
         slider("刷新间隔", refresh, " ms", on: metrics)
         metrics.addArrangedSubview(history)
         slider("历史长度", historyLength, " 点", on: metrics)
-        let details = NSTextField(wrappingLabelWithString: "启动卷显示用户主目录所在卷的已用容量。电池在检测到内置电池时出数。")
+        let details = NSTextField(wrappingLabelWithString: "启动卷显示主目录所在卷的已用容量。热状态用系统等级表示。无内置电池时，供电状态显示不适用。")
         details.textColor = .secondaryLabelColor
         metrics.addArrangedSubview(details)
         details.widthAnchor.constraint(lessThanOrEqualTo: metrics.widthAnchor).isActive = true

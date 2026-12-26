@@ -14,6 +14,7 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
     private var lastSample = Sample()
     private var history: TrendHistory?
     private var needOptionalMetrics = false
+    private var needHealthMetrics = false
     private var needNetwork = false
     private var visible = true
     private var screenAsleep = false
@@ -99,6 +100,9 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
         let requested = Template.referenced(by: preferences)
         needOptionalMetrics = preferences.metrics.contains(.disk) || preferences.metrics.contains(.battery) ||
             !requested.isDisjoint(with: ["disk", "battery"])
+        let healthTokens: Set<String> = ["thermal", "swap", "power"]
+        needHealthMetrics = !requested.isDisjoint(with: healthTokens) ||
+            preferences.metrics.contains { healthTokens.contains($0.rawValue) }
         needNetwork = preferences.metrics.contains(.download) || preferences.metrics.contains(.upload) ||
             !requested.isDisjoint(with: ["down", "up"])
         let length = TrendHistory.capacity(preferences.historyLength ?? 30)
@@ -111,7 +115,7 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
 
     private func sampleAndRender(recordHistory: Bool = true) {
         guard !screenAsleep, !inactiveSession, visible || settings != nil else { return }
-        lastSample = telemetry.sample(optional: needOptionalMetrics, network: needNetwork)
+        lastSample = telemetry.sample(optional: needOptionalMetrics, network: needNetwork, health: needHealthMetrics)
         if recordHistory { history?.append(lastSample) }
         render()
     }
@@ -191,10 +195,12 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
             let intervalChanged = self.preferences.refreshMilliseconds != draft.refreshMilliseconds
             let hadOptional = self.needOptionalMetrics
             let hadNetwork = self.needNetwork
+            let hadHealth = self.needHealthMetrics
             self.preferences = draft
             self.configureMetrics()
             if intervalChanged { self.resetTimer() }
-            if hadOptional != self.needOptionalMetrics || hadNetwork != self.needNetwork {
+            if hadOptional != self.needOptionalMetrics || hadNetwork != self.needNetwork ||
+                hadHealth != self.needHealthMetrics {
                 self.sampleAndRender(recordHistory: false)
             } else {
                 self.render()
@@ -269,13 +275,15 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
     }
 
     private func runSmoke() {
-        let initial = telemetry.sample(optional: true, network: true)
+        let initial = telemetry.sample(optional: true, network: true, health: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(300)) {
-            let sample = self.telemetry.sample(optional: true, network: true)
+            let sample = self.telemetry.sample(optional: true, network: true, health: true)
             let nativeSettings = SettingsWindow(Preferences())
             let size = nativeSettings.window?.contentView?.frame.size.width ?? 0
             let metrics = Template.rows(Preferences(), sample: sample)
-            nativeSettings.preview.show(Preferences(), rows: metrics)
+            var health = Preferences()
+            health.metrics = [.thermal, .swap, .power]
+            nativeSettings.preview.show(health, rows: Template.rows(health, sample: sample))
             let valid = initial.memoryTotal != nil && sample.cpu != nil && size > 0 &&
                 self.panel?.ignoresMouseEvents == true && self.statusItem?.menu?.items.count == 5 && metrics.count == 3 &&
                 self.renderSmokeStyles(metrics, initial: initial, second: sample)
@@ -303,11 +311,12 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
         var mixed = Preferences()
         mixed.useDisplayItems = true
         mixed.columns = 2
-        mixed.displayItems = zip(ItemStyle.allCases, ["{cpu}", "{ram}", "{battery}", "{down}"]).map {
+        mixed.displayItems = zip(ItemStyle.allCases, ["{thermal} · {power}", "{swap}", "{battery}", "{down}"]).map {
             DisplayItem(template: $0.1, style: $0.0, color: "#CCFFAA", rule: .atLeast, threshold: 0)
         }
         let mixedRows = Template.rows(mixed, sample: Sample(cpu: 0.5, memoryUsed: 4, memoryTotal: 8,
-                                                          battery: 0.8, download: 1024))
+                                                          battery: 0.8, download: 1024, thermal: .nominal,
+                                                          power: .external, swapUsed: 1 << 30, swapTotal: 2 << 30))
         preview.show(mixed, rows: mixedRows, trends: trends)
         preview.frame = NSRect(origin: .zero, size: preview.desiredSize)
         guard let image = preview.bitmapImageRepForCachingDisplay(in: preview.bounds) else { return false }

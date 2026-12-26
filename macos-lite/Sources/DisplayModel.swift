@@ -13,7 +13,7 @@ enum OverlayMode: String, CaseIterable, Codable {
 }
 
 enum Metric: String, CaseIterable, Codable {
-    case cpu, ram, ramCapacity, battery, disk, download, upload
+    case cpu, ram, ramCapacity, battery, disk, download, upload, thermal, swap, power
 
     var title: String {
         switch self {
@@ -24,8 +24,18 @@ enum Metric: String, CaseIterable, Codable {
         case .disk: return "启动卷"
         case .download: return "网络下行"
         case .upload: return "网络上行"
+        case .thermal: return "系统热状态"
+        case .swap: return "交换空间"
+        case .power: return "电池供电状态"
         }
     }
+}
+
+enum PowerState: String {
+    case charging = "充电中"
+    case external = "外接电源"
+    case battery = "电池供电"
+    case notApplicable = "不适用"
 }
 
 struct SavedPosition: Codable, Equatable {
@@ -130,9 +140,14 @@ struct Sample: Equatable {
     var diskTotal: UInt64?
     var download: Double?
     var upload: Double?
+    var thermal: ProcessInfo.ThermalState?
+    var power: PowerState?
+    var swapUsed: UInt64?
+    var swapTotal: UInt64?
 
     var memoryFraction: Double? { Self.fraction(memoryUsed, memoryTotal) }
     var diskFraction: Double? { Self.fraction(diskUsed, diskTotal) }
+    var swapFraction: Double? { Self.fraction(swapUsed, swapTotal) }
 
     private static func fraction(_ used: UInt64?, _ total: UInt64?) -> Double? {
         guard let used, let total, total > 0 else { return nil }
@@ -143,8 +158,10 @@ struct Sample: Equatable {
 struct Template {
     static let maxCharacters = 900
     static let maxLines = 10
-    static let tokens = ["cpu", "ram", "ram_used", "ram_total", "ram_capacity", "battery", "disk", "down", "up"]
+    static let tokens = ["cpu", "ram", "ram_used", "ram_total", "ram_capacity", "battery", "disk", "down", "up",
+                         "thermal", "swap", "power"]
     static let windowsNumeric = ["fps", "fps_percent", "fps_target", "low", "gpu", "vram", "shared_vram"]
+    private static let statusTokens: Set<String> = ["game", "thermal", "power"]
     static let example = "CPU {cpu} · 内存 {ram}\n已用 {ram_used} ／ {ram_total}"
     private static let pattern = try! NSRegularExpression(pattern: #"\{\{|\}\}|\{([a-zA-Z][a-zA-Z0-9_]*)\}"#)
 
@@ -184,7 +201,11 @@ struct Template {
             "battery": DisplayRow(label: "电池", value: percent(sample.battery), fraction: sample.battery, trend: .battery),
             "disk": DisplayRow(label: "启动卷", value: disk, fraction: sample.diskFraction, trend: .disk),
             "down": DisplayRow(label: "网络下行", value: rate(sample.download), fraction: nil, trend: .download),
-            "up": DisplayRow(label: "网络上行", value: rate(sample.upload), fraction: nil, trend: .upload)
+            "up": DisplayRow(label: "网络上行", value: rate(sample.upload), fraction: nil, trend: .upload),
+            "thermal": DisplayRow(label: "系统热状态", value: thermalLabel(sample.thermal), fraction: nil),
+            "power": DisplayRow(label: "电池供电", value: sample.power?.rawValue ?? "—", fraction: nil),
+            "swap": DisplayRow(label: "交换空间", value: pair(sample.swapUsed, sample.swapTotal),
+                               fraction: sample.swapFraction, trend: .swap, raw: gibibytes(sample.swapUsed))
         ]
         known["cpu"]?.raw = sample.cpu.map { $0 * 100 }
         known["ram"]?.raw = sample.memoryFraction.map { $0 * 100 }
@@ -236,7 +257,9 @@ struct Template {
             } else if let value = values[text.substring(with: token).lowercased()] {
                 let key = text.substring(with: token).lowercased()
                 output += value.value
-                if representative == nil && ((firstNumeric && key != "game") || value.trend != nil) { representative = value }
+                if representative == nil && ((firstNumeric && !statusTokens.contains(key)) || value.trend != nil) {
+                    representative = value
+                }
             } else {
                 output += text.substring(with: match.range)
             }
@@ -246,6 +269,17 @@ struct Template {
     }
 
     private static func gibibytes(_ bytes: UInt64?) -> Double? { bytes.map { Double($0) / 1_073_741_824 } }
+
+    private static func thermalLabel(_ value: ProcessInfo.ThermalState?) -> String {
+        guard let value else { return "—" }
+        switch value {
+        case .nominal: return "正常"
+        case .fair: return "升高"
+        case .serious: return "严重"
+        case .critical: return "临界"
+        @unknown default: return "—"
+        }
+    }
 
     private static func amount(_ bytes: UInt64?) -> String {
         bytes.map { String(format: "%.2f GiB", Double($0) / 1_073_741_824) } ?? "—"

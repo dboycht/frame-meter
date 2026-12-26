@@ -1,7 +1,7 @@
 import Foundation
 
 enum TrendMetric: CaseIterable {
-    case cpu, ram, battery, disk, download, upload
+    case cpu, ram, battery, disk, download, upload, swap
 
     var isRate: Bool { self == .download || self == .upload }
 
@@ -13,6 +13,7 @@ enum TrendMetric: CaseIterable {
         case .disk: return sample.diskFraction
         case .download: return sample.download
         case .upload: return sample.upload
+        case .swap: return sample.swapFraction
         }
     }
 }

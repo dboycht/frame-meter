@@ -31,6 +31,7 @@ enum NativeTests {
         precondition(Template.limit(String(repeating: "x", count: 1000)).count == 900)
         precondition(Template.limit(String(repeating: "x\n", count: 13)).components(separatedBy: "\n").count == 10)
         testNetworkAndHistory()
+        testHealth()
 
         let location = URL(fileURLWithPath: ".tmp/macos-lite-tests/check-\(UUID().uuidString)", isDirectory: true)
         let store = PreferencesStore(url: location.appendingPathComponent("settings.json"))
@@ -63,7 +64,7 @@ enum NativeTests {
         let telemetry = Telemetry()
         let first = telemetry.sample(optional: true, network: true)
         Thread.sleep(forTimeInterval: 0.3)
-        let second = telemetry.sample(optional: true, network: true)
+        let second = telemetry.sample(optional: true, network: true, health: true)
         precondition(first.cpu == nil)
         precondition(first.download == nil && first.upload == nil)
         precondition(second.cpu.map { (0...1).contains($0) } == true)
@@ -71,6 +72,9 @@ enum NativeTests {
         precondition(second.memoryFraction.map { (0...1).contains($0) } == true)
         if let battery = second.battery { precondition((0...1).contains(battery)) }
         if let disk = second.diskFraction { precondition((0...1).contains(disk)) }
+        if let used = second.swapUsed, let total = second.swapTotal { precondition(used <= total) }
+        let healthRows = Template.rows(healthPreferences(), sample: second)
+        print("Live health: " + healthRows.map(\.text).joined(separator: " | "))
         print("Native tests passed: CPU counters, templates, atomic preferences, and live host telemetry.")
         print(String(format: "Live macOS sample: CPU %.1f%%, memory %.1f%% (%.2f GiB total).",
                      second.cpu! * 100, second.memoryFraction! * 100, Double(second.memoryTotal!) / 1_073_741_824))
@@ -78,6 +82,34 @@ enum NativeTests {
             precondition(down >= 0 && up >= 0)
             print(String(format: "Live interface sample: down %.0f B/s, up %.0f B/s.", down, up))
         } else { print("Live interface sample unavailable.") }
+    }
+
+    static func healthPreferences() -> Preferences {
+        var settings = Preferences()
+        settings.metrics = [.thermal, .swap, .power]
+        return settings
+    }
+
+    static func testHealth() {
+        let settings = healthPreferences()
+        let sample = Sample(thermal: .serious, power: .charging, swapUsed: 1 << 30, swapTotal: 2 << 30)
+        let rows = Template.rows(settings, sample: sample)
+        precondition(rows.map(\.value) == ["严重", "1.00 GiB / 2.00 GiB", "充电中"])
+        precondition(rows[1].fraction == 0.5 && rows[1].raw == 1)
+        let idle = Template.rows(settings, sample: Sample(power: .notApplicable, swapUsed: 0, swapTotal: 0))
+        precondition(idle[0].value == "—" && idle[1].fraction == nil && idle[2].value == "不适用")
+        precondition(Telemetry.powerState(source: "AC Power", charging: true) == .charging)
+        precondition(Telemetry.powerState(source: "AC Power", charging: false) == .external)
+        precondition(Telemetry.powerState(source: "Battery Power", charging: false) == .battery)
+        precondition(Telemetry.powerState(source: nil, charging: nil) == nil)
+        precondition(Telemetry.validSwap(used: 3, total: 2) == nil)
+        var mixed = settings
+        mixed.useDisplayItems = true
+        mixed.displayItems = [DisplayItem(template: "{thermal} · {power} · {swap}", style: .bars,
+                                          rule: .atLeast, threshold: 1)]
+        precondition(Template.rows(mixed, sample: sample).first?.alert == true)
+        precondition(Template.rows(mixed, sample: Sample()).first?.alert == false)
+        print("Health metric tests passed: thermal levels, power states, swap and missing data.")
     }
 
     static func testDisplayExchange(_ saved: Preferences, store: PreferencesStore, sample: Sample) throws {
