@@ -55,10 +55,25 @@ enum NativeTests {
         precondition(decodedLegacy.useDisplayItems == nil && decodedLegacy.displayItems == nil)
         try testDisplayExchange(restored, store: store, sample: sample)
         let invalid = Data("invalid preferences".utf8)
-        try invalid.write(to: store.url)
-        precondition(store.load() == Preferences())
-        let unchanged = try Data(contentsOf: store.url)
-        precondition(unchanged == invalid)
+        var future = legacy
+        future["mode"] = "futureLayout"
+        let unsupported = try JSONSerialization.data(withJSONObject: future)
+        for existing in [invalid, unsupported] {
+            try existing.write(to: store.url)
+            precondition(store.load() == Preferences())
+            do {
+                try store.save(preferences)
+                preconditionFailure("Save replaced an unreadable configuration")
+            } catch PreferencesStore.SaveError.unreadableConfiguration(let url) {
+                precondition(url == store.url)
+            }
+            let unchanged = try Data(contentsOf: store.url)
+            precondition(unchanged == existing)
+        }
+        try FileManager.default.removeItem(at: store.url)
+        try store.save(preferences)
+        precondition(store.load() == restored)
+        print("Settings recovery passed: corrupt and unsupported files retained byte-for-byte.")
         try FileManager.default.removeItem(at: location)
 
         let telemetry = Telemetry()

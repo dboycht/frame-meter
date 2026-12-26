@@ -95,6 +95,17 @@ struct Preferences: Codable, Equatable {
 }
 
 struct PreferencesStore {
+    enum SaveError: LocalizedError {
+        case unreadableConfiguration(URL)
+
+        var errorDescription: String? {
+            switch self {
+            case let .unreadableConfiguration(url):
+                return "现有设置文件无法读取，已保留原文件。请先备份或移走该文件，再保存当前设置。\n\(url.path)"
+            }
+        }
+    }
+
     let url: URL
 
     static let local = Self(url: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -110,6 +121,15 @@ struct PreferencesStore {
     }
 
     func save(_ value: Preferences) throws {
+        do {
+            let existing = try Data(contentsOf: url)
+            guard (try? JSONDecoder().decode(Preferences.self, from: existing)) != nil else {
+                throw SaveError.unreadableConfiguration(url)
+            }
+        } catch let error as NSError where error.domain == NSCocoaErrorDomain &&
+            error.code == NSFileReadNoSuchFileError {
+            // A first-run save has no previous configuration to preserve.
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(value.normalized())
