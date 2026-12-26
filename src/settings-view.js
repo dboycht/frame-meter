@@ -9,6 +9,34 @@ const numeric = new Set(['fontSize', 'fontWeight', 'width', 'opacity', 'refresh'
 let state;
 let config;
 let latest;
+const preview = document.querySelector('iframe');
+const pages = document.querySelectorAll('[data-page]');
+for (const button of pages) {
+  button.addEventListener('click', () => {
+    for (const tab of pages) {
+      document.getElementById(tab.dataset.page).hidden = tab !== button;
+      if (tab === button) tab.setAttribute('aria-current', 'page');
+      else tab.removeAttribute('aria-current');
+    }
+    document.querySelector('.content').scrollTop = 0;
+  });
+}
+
+function renderPreview() {
+  if (!config) return;
+  for (const output of form.querySelectorAll('output')) {
+    output.value = config[output.dataset.for];
+  }
+  preview.style.width = config.width + 'px';
+  preview.contentWindow.postMessage({ config, readings: latest, editing: false }, '*');
+}
+
+preview.addEventListener('load', renderPreview);
+window.addEventListener('message', (event) => {
+  if (event.source !== preview.contentWindow || !Number.isFinite(event.data.height)) return;
+  preview.style.height = event.data.height + 'px';
+  preview.style.transform = 'scale(' + Math.min(1, 200 / event.data.height) + ')';
+});
 
 function populate() {
   for (const [key, value] of Object.entries(config)) {
@@ -51,11 +79,16 @@ function showStatus() {
 }
 
 function changed() {
+  renderPreview();
   showStatus();
   return window.settings.preview(config);
 }
 
-window.settings.onTelemetry((data) => { latest = data; showStatus(); });
+window.settings.onTelemetry((data) => {
+  latest = data;
+  preview.contentWindow.postMessage({ readings: data }, '*');
+  showStatus();
+});
 window.settings.state().then((value) => {
   if (!value) return;
   state = value;
@@ -64,6 +97,7 @@ window.settings.state().then((value) => {
   captureFields.hidden = !state.windows;
   document.querySelector('#version').textContent = 'v' + state.version;
   populate();
+  renderPreview();
   showStatus();
 });
 
@@ -118,3 +152,8 @@ form.addEventListener('submit', async (event) => {
   await changed();
   error.textContent = await window.settings.save();
 });
+
+form.addEventListener('invalid', (event) => {
+  const page = event.target.closest('section');
+  if (page?.hidden) document.querySelector('[data-page="' + page.id + '"]').click();
+}, true);

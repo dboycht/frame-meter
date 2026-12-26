@@ -8,14 +8,32 @@
 <script defer src="settings-view.js"></script>
 </head>
 <body>
-<header class="app-header">
-  <div><p class="brand">FRAME METER <span id="version"></span></p><h1>浮窗设置</h1></div>
-  <div class="edit-note"><i></i> 预览中 · 可以拖动浮窗</div>
-</header>
+<aside>
+  <div class="brand"><img src="tray@2x.png" alt="">Frame Meter</div>
+  <nav aria-label="设置分类">
+    <button type="button" data-page="appearance-page" aria-current="page">
+      <svg viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="12" rx="2"/><path d="M6 18h8M10 15v3M5 6h6"/></svg>浮窗外观
+    </button>
+    <button type="button" data-page="metrics-page">
+      <svg viewBox="0 0 20 20"><path d="M3 16V9m7 7V3m7 13v-6"/></svg>监控指标
+    </button>
+    <button type="button" data-page="capture-page">
+      <svg viewBox="0 0 20 20"><path d="M2 7V3h4m8 0h4v4m0 6v4h-4m-8 0H2v-4m1-3h4l2-4 3 8 2-4h3"/></svg>帧率采集
+    </button>
+  </nav>
+  <span id="version"></span>
+</aside>
 <form id="settings">
   <div class="content">
-    <section aria-labelledby="appearance">
-      <h2 id="appearance">外观</h2>
+    <section id="appearance-page" aria-labelledby="appearance">
+      <h2 id="appearance">浮窗外观</h2>
+<div class="canvas">
+  <iframe title="浮窗实时预览" src="overlay.html" tabindex="-1"></iframe>
+  <span class="caption">实时预览</span>
+</div>
+<p class="hint">拖动桌面上的浮窗调整位置。关闭设置后，鼠标会穿透浮窗。</p>
+<h3>文字与布局</h3>
+
       <div class="fields">
         <label>浮窗标题<input name="title" maxlength="32" placeholder="留空隐藏标题"></label>
         <label>字体<input name="font" list="fonts" maxlength="90"></label>
@@ -25,22 +43,22 @@
           <option value="Noto Sans CJK SC"></option><option value="Cascadia Mono"></option>
           <option value="Menlo"></option>
         </datalist>
-        <label>字号（px）<input name="fontSize" type="number" min="10" max="36"></label>
+        <label>字号（px）<input name="fontSize" type="range" min="10" max="36"><output data-for="fontSize"></output></label>
         <label>字重<select name="fontWeight"><option value="300">细体</option>
           <option value="400">常规</option><option value="500">中等</option>
           <option value="600">半粗</option><option value="700">粗体</option><option value="800">特粗</option></select></label>
-        <label>窗口宽度（px）<input name="width" type="number" min="200" max="480"></label>
-        <label>背景不透明度（%）<input name="opacity" type="number" min="25" max="100"></label>
+        <label>窗口宽度（px）<input name="width" type="range" min="200" max="480"><output data-for="width"></output></label>
+        <label>背景不透明度（%）<input name="opacity" type="range" min="25" max="100"><output data-for="opacity"></output></label>
       </div>
-      <div class="colors">
+      <h3>颜色</h3><div class="colors">
         <label><input name="textColor" type="color">文字</label>
         <label><input name="accentColor" type="color">进度条</label>
         <label><input name="alertColor" type="color">告警</label>
         <label><input name="background" type="color">背景</label>
       </div>
     </section>
-    <section aria-labelledby="metrics-title">
-      <h2 id="metrics-title">指标与百分比</h2>
+    <section id="metrics-page" hidden aria-labelledby="metrics-title">
+      <h2 id="metrics-title">监控指标</h2>
       <div class="table-scroll">
         <table>
           <thead><tr><th>显示</th><th>文字</th><th>单位</th><th>告警线</th><th>手动值</th><th>排序</th></tr></thead>
@@ -55,8 +73,8 @@
         <label class="checkbox"><input type="checkbox" name="showBars">显示进度条</label>
       </div>
     </section>
-    <section aria-labelledby="capture">
-      <h2 id="capture">Windows 游戏帧率</h2>
+    <section id="capture-page" hidden aria-labelledby="capture">
+      <h2 id="capture">帧率采集</h2>
       <div id="capture-fields" class="fields">
         <label>游戏进程名<input name="process" placeholder="game.exe" maxlength="160"></label>
         <label class="wide">PresentMon 命令行采集器
@@ -68,7 +86,7 @@
     </section>
   </div>
   <footer>
-    <div class="secondary"><button id="position" type="button">移回右上角</button><button id="reset" type="button">恢复默认</button></div>
+    <div class="secondary"><button id="position" type="button">浮窗归位</button><button id="reset" type="button">恢复默认</button></div>
     <span id="error" role="alert"></span>
     <button id="cancel" type="button">取消</button><button id="save" class="primary" type="submit">保存并锁定</button>
   </footer>

@@ -91,11 +91,12 @@ function openSettings() {
   draft = normalize(config);
   settings = new BrowserWindow({
     ...windowOptions('settings'),
-    width: 780,
-    height: 730,
-    minWidth: 540,
-    minHeight: 520,
-    backgroundColor: '#12191e',
+    width: 880,
+    height: 716,
+    minWidth: 760,
+    minHeight: 540,
+    backgroundColor: '#fafafa',
+    autoHideMenuBar: true,
   });
   settings.once('ready-to-show', () => settings?.show());
   settings.on('closed', () => {
@@ -227,16 +228,19 @@ if (!smoke && !app.requestSingleInstanceLock()) {
     });
     const fields = await settings.webContents.executeJavaScript(
       "document.querySelectorAll('input').length");
+    const screenshot = process.env.FRAME_METER_SMOKE_SCREENSHOT;
+    if (screenshot) {
+      await new Promise((resolve) => setTimeout(resolve, 650));
+      const image = await settings.webContents.capturePage();
+      if (!image.isEmpty()) fs.writeFileSync(screenshot, image.toPNG());
+    }
     await settings.webContents.executeJavaScript(
       "const field = document.querySelector('[name=width]'); field.value = 360; field.dispatchEvent(new Event('input', { bubbles: true }));");
     await new Promise((resolve) => setTimeout(resolve, 150));
-    if (fields < 20 || overlay.getBounds().width !== 360 || !tray.getBounds() || !Number.isFinite(telemetry.memory)) {
+    const previewReady = await settings.webContents.executeJavaScript(
+      "document.querySelector('iframe').style.width === '360px' && parseInt(document.querySelector('iframe').style.height) > 40");
+    if (!previewReady || fields < 20 || overlay.getBounds().width !== 360 || !tray.getBounds() || !Number.isFinite(telemetry.memory)) {
       throw new Error('Smoke test did not find the expected settings and overlay.');
-    }
-    const screenshot = process.env.FRAME_METER_SMOKE_SCREENSHOT;
-    if (screenshot) {
-      const image = await settings.webContents.capturePage();
-      if (!image.isEmpty()) fs.writeFileSync(screenshot, image.toPNG());
     }
     await new Promise((resolve) => {
       settings.once('closed', resolve);

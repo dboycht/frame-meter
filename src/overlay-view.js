@@ -25,7 +25,7 @@ function updateReadings() {
   }
 }
 
-window.overlay.onPresentation((state) => {
+function present(state) {
   config = state.config;
   document.body.classList.toggle('editing', state.editing);
   drag.hidden = !state.editing;
@@ -52,7 +52,25 @@ window.overlay.onPresentation((state) => {
   }
   panel.hidden = !state.editing && !config.title && displayed.size === 0;
   updateReadings();
-});
-window.overlay.onTelemetry((value) => { readings = value; updateReadings(); });
-new ResizeObserver(() => window.overlay.resize(panel.getBoundingClientRect().height + 2)).observe(panel);
-window.overlay.ready();
+}
+
+function sample(value) {
+  readings = value;
+  updateReadings();
+}
+
+if (window === window.parent) {
+  window.overlay.onPresentation(present);
+  window.overlay.onTelemetry(sample);
+  new ResizeObserver(() => window.overlay.resize(panel.getBoundingClientRect().height + 2)).observe(panel);
+  window.overlay.ready();
+} else {
+  window.addEventListener('message', (event) => {
+    if (event.source !== window.parent) return;
+    if (event.data.config) present(event.data);
+    if (event.data.readings) sample(event.data.readings);
+  });
+  new ResizeObserver(() => {
+    window.parent.postMessage({ height: Math.ceil(panel.getBoundingClientRect().height + 2) }, '*');
+  }).observe(panel);
+}
