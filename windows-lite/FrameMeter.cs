@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -16,6 +17,8 @@ public sealed class Options
     public string ProcessName = "", FontName = "Segoe UI";
     public string CpuLabel = "CPU", RamLabel = "内存", FpsLabel = "FPS";
     public int Target = 144, FontSize = 18, Text = Color.White.ToArgb();
+    public bool TextOutline = true;
+    public int OutlineColor = Color.Black.ToArgb(), OutlineWidth = 2;
     public int X = int.MinValue, Y = int.MinValue;
 }
 
@@ -31,11 +34,52 @@ static class Native
     [DllImport("kernel32.dll")] internal static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
     [DllImport("user32.dll")] internal static extern bool ReleaseCapture();
     [DllImport("user32.dll")] internal static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll")] internal static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] internal static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+}
+
+sealed class OverlayLabel : Label
+{
+    bool outline;
+    bool transparent;
+    Color strokeColor;
+    int strokeWidth;
+
+    public void SetOutline(Options options, bool transparentBackground)
+    {
+        outline = options.TextOutline;
+        transparent = transparentBackground;
+        strokeColor = Color.FromArgb(options.OutlineColor);
+        strokeWidth = Math.Min(6, Math.Max(1, options.OutlineWidth));
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if (!outline || string.IsNullOrEmpty(Text)) {
+            base.OnPaint(e);
+            return;
+        }
+
+        // A color-keyed window needs hard outer edges to avoid tinting against its key.
+        e.Graphics.SmoothingMode = transparent ? SmoothingMode.None : SmoothingMode.AntiAlias;
+        float pixels = Font.SizeInPoints * e.Graphics.DpiY / 72f;
+        using (var path = new GraphicsPath())
+        using (var format = new StringFormat(StringFormat.GenericDefault))
+        using (var pen = new Pen(strokeColor, strokeWidth * 2f) { LineJoin = LineJoin.Round })
+        using (var fill = new SolidBrush(ForeColor)) {
+            format.FormatFlags |= StringFormatFlags.NoClip;
+            path.AddString(Text, Font.FontFamily, (int)Font.Style, pixels,
+                new PointF(Padding.Left - pixels / 6f, Padding.Top), format);
+            e.Graphics.DrawPath(pen, path);
+            e.Graphics.FillPath(fill, path);
+        }
+    }
 }
 
 sealed class Overlay : Form
 {
-    readonly Label label = new Label { AutoSize = true, Padding = new Padding(8) };
+    readonly OverlayLabel label = new OverlayLabel { AutoSize = true, Padding = new Padding(10) };
     bool editing;
     Color transparent = Color.FromArgb(255, 0, 255);
 
@@ -80,9 +124,12 @@ sealed class Overlay : Form
         label.Font = new Font(options.FontName, options.FontSize, FontStyle.Bold);
         if (oldFont != DefaultFont) oldFont.Dispose();
         label.ForeColor = Color.FromArgb(options.Text);
-        transparent = options.Text == Color.Magenta.ToArgb() ? Color.Lime : Color.Magenta;
+        transparent = new[] { Color.Magenta, Color.Lime, Color.Cyan }.First(candidate =>
+            candidate.ToArgb() != options.Text && candidate.ToArgb() != options.OutlineColor);
         TransparencyKey = transparent;
-        BackColor = label.BackColor = options.TextOnly && !editing ? transparent : Color.FromArgb(27, 31, 38);
+        bool transparentBackground = options.TextOnly && !editing;
+        BackColor = label.BackColor = transparentBackground ? transparent : Color.FromArgb(27, 31, 38);
+        label.SetOutline(options, transparentBackground);
     }
 
     public void Display(string value)
@@ -227,6 +274,7 @@ sealed class FrameMeter : ApplicationContext
     static readonly XmlSerializer Serializer = new XmlSerializer(typeof(Options));
     Options options = Load();
     long lastIdle, lastTotal;
+    bool picking;
 
     [STAThread]
     static void Main()
@@ -291,7 +339,7 @@ sealed class FrameMeter : ApplicationContext
             var info = new Native.MemoryStatus { Length = (uint)Marshal.SizeOf(typeof(Native.MemoryStatus)) };
             if (Native.GlobalMemoryStatusEx(ref info)) lines.Add(options.RamLabel + ": " + info.Load + "%");
         }
-        overlay.Display(string.Join("\n", lines));
+        if (!picking) overlay.Display(string.Join("\n", lines));
     }
 
     protected override void ExitThreadCore()
@@ -314,7 +362,7 @@ sealed class FrameMeter : ApplicationContext
         var saved = options;
         var position = overlay.Location;
         var window = new Form {
-            Text = "Frame Meter Lite 设置", ClientSize = new Size(430, 390),
+            Text = "Frame Meter Lite 设置", ClientSize = new Size(500, 535),
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
             StartPosition = FormStartPosition.CenterScreen, AutoScaleMode = AutoScaleMode.Dpi
         };
@@ -336,14 +384,34 @@ sealed class FrameMeter : ApplicationContext
         var size = new NumericUpDown { Minimum = 10, Maximum = 48, Value = Math.Min(48, Math.Max(10, saved.FontSize)) };
         int color = saved.Text;
         var selectColor = new Button { Text = "选择文字颜色", AutoSize = true };
+        var outline = new CheckBox { Checked = saved.TextOutline, Text = "启用描边", AutoSize = true };
+        var outlineSize = new NumericUpDown {
+            Minimum = 1, Maximum = 6, Value = Math.Min(6, Math.Max(1, saved.OutlineWidth))
+        };
+        int outlineColor = saved.OutlineColor;
+        var selectOutline = new Button { Text = "选择描边颜色", AutoSize = true, Enabled = outline.Checked };
+        outlineSize.Enabled = outline.Checked;
         var names = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         var labels = new[] { saved.CpuLabel, saved.FpsLabel, saved.RamLabel }
             .Select(name => new TextBox { Text = name, Width = 68, MaxLength = 24 }).ToArray();
         foreach (var item in labels) names.Controls.Add(item);
-        var process = new TextBox { Text = saved.ProcessName, MaxLength = 160 };
+        var process = new ComboBox { Text = saved.ProcessName, MaxLength = 160, DropDownStyle = ComboBoxStyle.DropDown };
+        var reloadProcesses = new Button { Text = "刷新列表", AutoSize = true };
+        var picker = new Button { Text = "拖到窗口", AutoSize = true, AccessibleName = "按住并拖到游戏窗口以识别进程" };
+        var processes = new TableLayoutPanel { ColumnCount = 3, AutoSize = true };
+        processes.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        processes.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        processes.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        process.Dock = DockStyle.Fill;
+        processes.Controls.Add(process, 0, 0);
+        processes.Controls.Add(reloadProcesses, 1, 0);
+        processes.Controls.Add(picker, 2, 0);
+        PopulateProcesses(process);
+        reloadProcesses.Click += (sender, e) => PopulateProcesses(process);
         var target = new NumericUpDown { Minimum = 1, Maximum = 9999, Value = Math.Min(9999, Math.Max(1, saved.Target)) };
         var percent = new CheckBox { Checked = saved.FpsPercent, Text = "显示为目标百分比", AutoSize = true };
         var status = new Label { AutoEllipsis = true, Dock = DockStyle.Fill };
+        var pickStatus = new Label { AutoSize = true, Text = "可直接输入 .exe，或按住「拖到窗口」拖到游戏上松手。" };
         var commands = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         var save = new Button { Text = "保存并锁定", AutoSize = true };
         var cancel = new Button { Text = "取消" };
@@ -363,7 +431,11 @@ sealed class FrameMeter : ApplicationContext
         row("字体", font);
         row("字号", size);
         row("文字颜色", selectColor);
-        row("游戏进程名", process);
+        row("文字描边", outline);
+        row("描边粗细（像素）", outlineSize);
+        row("描边颜色", selectOutline);
+        row("游戏进程名", processes);
+        row("", pickStatus);
         row("帧率单位", percent);
         row("目标 FPS", target);
         row("采集状态", status);
@@ -376,16 +448,57 @@ sealed class FrameMeter : ApplicationContext
                 FontName = string.IsNullOrWhiteSpace(font.Text) ? "Segoe UI" : font.Text.Trim(),
                 CpuLabel = LabelText(labels[0].Text, "CPU"), FpsLabel = LabelText(labels[1].Text, "FPS"),
                 RamLabel = LabelText(labels[2].Text, "内存"), Target = (int)target.Value,
-                FontSize = (int)size.Value, Text = color, X = overlay.Left, Y = overlay.Top
+                FontSize = (int)size.Value, Text = color,
+                TextOutline = outline.Checked, OutlineWidth = (int)outlineSize.Value, OutlineColor = outlineColor,
+                X = overlay.Left, Y = overlay.Top
             };
             overlay.Style(options);
             Refresh();
+        };
+        Action endPicking = () => {
+            picking = false;
+            picker.Cursor = Cursors.Default;
+            Cursor.Current = Cursors.Default;
+            Refresh();
+        };
+        picker.MouseDown += (sender, e) => {
+            if (e.Button != MouseButtons.Left) return;
+            picking = true;
+            picker.Capture = true;
+            picker.Cursor = Cursors.Cross;
+            Cursor.Current = Cursors.Cross;
+            overlay.Hide();
+            pickStatus.Text = "在游戏窗口上松开鼠标。";
+        };
+        picker.MouseUp += (sender, e) => {
+            if (!picking || e.Button != MouseButtons.Left) return;
+            string target = ProcessAt(Cursor.Position);
+            if (target != null) process.Text = target;
+            pickStatus.Text = target == null ? "未选到游戏窗口，请拖到游戏画面再松手。" : "已识别 " + target + "，保存后开始采集。";
+            endPicking();
+        };
+        picker.MouseCaptureChanged += (sender, e) => {
+            // WinForms can release capture before raising MouseUp.
+            if (picking && !picker.Capture && !window.IsDisposed)
+                window.BeginInvoke((Action)(() => { if (picking && !picker.Capture) endPicking(); }));
         };
         foreach (var checkbox in new[] { textOnly, cpu, ram, fps, percent }) checkbox.CheckedChanged += (sender, e) => preview();
         foreach (var input in labels) input.TextChanged += (sender, e) => preview();
         font.Validated += (sender, e) => preview();
         size.ValueChanged += (sender, e) => preview();
         target.ValueChanged += (sender, e) => preview();
+        outline.CheckedChanged += (sender, e) => {
+            outlineSize.Enabled = selectOutline.Enabled = outline.Checked;
+            preview();
+        };
+        outlineSize.ValueChanged += (sender, e) => preview();
+        selectOutline.Click += (sender, e) => {
+            using (var dialog = new ColorDialog { Color = Color.FromArgb(outlineColor) }) {
+                if (dialog.ShowDialog(window) != DialogResult.OK) return;
+                outlineColor = dialog.Color.ToArgb();
+                preview();
+            }
+        };
         selectColor.Click += (sender, e) => {
             using (var dialog = new ColorDialog { Color = Color.FromArgb(color) }) {
                 if (dialog.ShowDialog(window) != DialogResult.OK) return;
@@ -399,8 +512,9 @@ sealed class FrameMeter : ApplicationContext
         statusTimer.Start();
         bool committed = false;
         save.Click += (sender, e) => {
-            if (process.TextLength > 0 && (process.Text.Trim().IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
-                !process.Text.Trim().EndsWith(".exe", StringComparison.OrdinalIgnoreCase))) {
+            string target = process.Text.Trim();
+            if (target.Length > 0 && (target.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                !target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))) {
                 MessageBox.Show(window, "请输入任务管理器里显示的 .exe 文件名。", "游戏进程");
                 return;
             }
@@ -425,6 +539,7 @@ sealed class FrameMeter : ApplicationContext
         window.FormClosed += (sender, e) => {
             statusTimer.Dispose();
             settings = null;
+            picking = false;
             if (!committed) { options = saved; overlay.Location = position; }
             overlay.Edit(false);
             overlay.Style(options);
@@ -439,5 +554,39 @@ sealed class FrameMeter : ApplicationContext
     {
         value = value.Trim().TrimEnd(':', '：');
         return value.Length == 0 ? fallback : value;
+    }
+
+    static void PopulateProcesses(ComboBox field)
+    {
+        string selected = field.Text;
+        var names = new SortedSet<string>(StringComparer.CurrentCultureIgnoreCase);
+        foreach (Process process in Process.GetProcesses()) {
+            using (process) {
+                try {
+                    if (process.MainWindowHandle != IntPtr.Zero)
+                        names.Add(process.ProcessName + ".exe");
+                } catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
+            }
+        }
+        field.Items.Clear();
+        field.Items.AddRange(names.ToArray());
+        field.Text = selected;
+    }
+
+    static string ProcessAt(Point point)
+    {
+        IntPtr target = Native.WindowFromPoint(point);
+        uint id;
+        if (target == IntPtr.Zero || Native.GetWindowThreadProcessId(target, out id) == 0 || id == 0)
+            return null;
+        try {
+            using (var process = Process.GetProcessById((int)id)) {
+                if (process.Id == Process.GetCurrentProcess().Id) return null;
+                return process.ProcessName + ".exe";
+            }
+        } catch (ArgumentException) { return null; }
+        catch (InvalidOperationException) { return null; }
+        catch (System.ComponentModel.Win32Exception) { return null; }
     }
 }
