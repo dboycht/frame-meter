@@ -1,0 +1,200 @@
+import Foundation
+
+enum OverlayMode: String, CaseIterable, Codable {
+    case text, bars, dashboard
+
+    var title: String {
+        switch self {
+        case .text: return "纯文字"
+        case .bars: return "条形面板"
+        case .dashboard: return "仪表盘"
+        }
+    }
+}
+
+enum Metric: String, CaseIterable, Codable {
+    case cpu, ram, ramCapacity, battery, disk
+
+    var title: String {
+        switch self {
+        case .cpu: return "CPU"
+        case .ram: return "内存"
+        case .ramCapacity: return "内存容量"
+        case .battery: return "电池"
+        case .disk: return "启动卷"
+        }
+    }
+}
+
+struct SavedPosition: Codable, Equatable {
+    var x: Double
+    var y: Double
+}
+
+struct Preferences: Codable, Equatable {
+    var mode: OverlayMode = .text
+    var metrics: [Metric] = [.cpu, .ram, .ramCapacity]
+    var template = ""
+    var fontFamily = ""
+    var fontSize = 18
+    var textColor = "#ECF4F1"
+    var accentColor = "#B9F66E"
+    var backgroundColor = "#18242D"
+    var opacity = 88
+    var transparent = true
+    var width = 345
+    var columns = 2
+    var spacing = 7
+    var refreshMilliseconds = 1000
+    var position: SavedPosition?
+
+    func normalized() -> Self {
+        var value = self
+        value.metrics = Metric.allCases.filter { metrics.contains($0) }
+        value.template = Template.limit(template)
+        value.fontFamily = String(fontFamily.prefix(100))
+        value.fontSize = min(42, max(10, fontSize))
+        value.width = min(560, max(185, width))
+        value.opacity = min(100, max(20, opacity))
+        value.columns = min(3, max(1, columns))
+        value.spacing = min(24, max(2, spacing))
+        value.refreshMilliseconds = min(3000, max(500, refreshMilliseconds))
+        if let point = position, !point.x.isFinite || !point.y.isFinite { value.position = nil }
+        let defaults = Self()
+        if !Self.isColor(value.textColor) { value.textColor = defaults.textColor }
+        if !Self.isColor(value.accentColor) { value.accentColor = defaults.accentColor }
+        if !Self.isColor(value.backgroundColor) { value.backgroundColor = defaults.backgroundColor }
+        return value
+    }
+
+    private static func isColor(_ input: String) -> Bool {
+        input.count == 7 && input.first == "#" && UInt32(input.dropFirst(), radix: 16) != nil
+    }
+}
+
+struct PreferencesStore {
+    let url: URL
+
+    static let local = Self(url: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Frame Meter Lite Mac", isDirectory: true)
+        .appendingPathComponent("settings.json"))
+
+    func load() -> Preferences {
+        guard let data = try? Data(contentsOf: url),
+              let value = try? JSONDecoder().decode(Preferences.self, from: data) else {
+            return Preferences()
+        }
+        return value.normalized()
+    }
+
+    func save(_ value: Preferences) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(value.normalized())
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
+    }
+}
+
+struct DisplayRow: Equatable {
+    var label: String
+    var value: String
+    var fraction: Double?
+
+    var text: String { label.isEmpty ? value : "\(label)  \(value)" }
+}
+
+struct Sample: Equatable {
+    var cpu: Double?
+    var memoryUsed: UInt64?
+    var memoryTotal: UInt64?
+    var battery: Double?
+    var diskUsed: UInt64?
+    var diskTotal: UInt64?
+
+    var memoryFraction: Double? { Self.fraction(memoryUsed, memoryTotal) }
+    var diskFraction: Double? { Self.fraction(diskUsed, diskTotal) }
+
+    private static func fraction(_ used: UInt64?, _ total: UInt64?) -> Double? {
+        guard let used, let total, total > 0 else { return nil }
+        return min(1, Double(used) / Double(total))
+    }
+}
+
+struct Template {
+    static let maxCharacters = 900
+    static let maxLines = 10
+    static let tokens = ["cpu", "ram", "ram_used", "ram_total", "ram_capacity", "battery", "disk"]
+    static let example = "CPU {cpu} · 内存 {ram}\n已用 {ram_used} ／ {ram_total}"
+    private static let pattern = try! NSRegularExpression(pattern: #"\{\{|\}\}|\{([a-zA-Z][a-zA-Z0-9_]*)\}"#)
+
+    static func limit(_ input: String) -> String {
+        String(input.prefix(maxCharacters))
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .components(separatedBy: "\n")
+            .prefix(maxLines)
+            .joined(separator: "\n")
+    }
+
+    static func referenced(_ input: String) -> Set<String> {
+        let text = limit(input) as NSString
+        return Set(pattern.matches(in: text as String, range: NSRange(location: 0, length: text.length)).compactMap {
+            guard $0.range(at: 1).location != NSNotFound else { return nil }
+            return text.substring(with: $0.range(at: 1)).lowercased()
+        })
+    }
+
+    static func rows(_ preferences: Preferences, sample: Sample) -> [DisplayRow] {
+        let capacity = pair(sample.memoryUsed, sample.memoryTotal)
+        let disk = pair(sample.diskUsed, sample.diskTotal)
+        let known = [
+            "cpu": DisplayRow(label: "CPU", value: percent(sample.cpu), fraction: sample.cpu),
+            "ram": DisplayRow(label: "内存", value: percent(sample.memoryFraction), fraction: sample.memoryFraction),
+            "ram_used": DisplayRow(label: "内存已用", value: amount(sample.memoryUsed), fraction: sample.memoryFraction),
+            "ram_total": DisplayRow(label: "内存总量", value: amount(sample.memoryTotal), fraction: nil),
+            "ram_capacity": DisplayRow(label: "内存容量", value: capacity, fraction: sample.memoryFraction),
+            "battery": DisplayRow(label: "电池", value: percent(sample.battery), fraction: sample.battery),
+            "disk": DisplayRow(label: "启动卷", value: disk, fraction: sample.diskFraction)
+        ]
+        let source = limit(preferences.template)
+        if source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return preferences.metrics.compactMap { metric in
+                known[metric == .ramCapacity ? "ram_capacity" : metric.rawValue]
+            }
+        }
+        return source.components(separatedBy: "\n").map { line in
+            let text = line as NSString
+            var offset = 0, output = ""
+            var meter: Double?
+            for match in pattern.matches(in: line, range: NSRange(location: 0, length: text.length)) {
+                output += text.substring(with: NSRange(location: offset, length: match.range.location - offset))
+                defer { offset = NSMaxRange(match.range) }
+                let token = match.range(at: 1)
+                if token.location == NSNotFound {
+                    output += String(text.substring(with: match.range).prefix(1))
+                } else if let value = known[text.substring(with: token).lowercased()] {
+                    output += value.value
+                    if meter == nil { meter = value.fraction }
+                } else {
+                    output += text.substring(with: match.range)
+                }
+            }
+            output += text.substring(from: offset)
+            return DisplayRow(label: "", value: output, fraction: meter)
+        }
+    }
+
+    private static func amount(_ bytes: UInt64?) -> String {
+        bytes.map { String(format: "%.2f GiB", Double($0) / 1_073_741_824) } ?? "—"
+    }
+
+    private static func pair(_ used: UInt64?, _ total: UInt64?) -> String {
+        guard let used, let total else { return "—" }
+        return "\(amount(used)) / \(amount(total))"
+    }
+
+    private static func percent(_ fraction: Double?) -> String {
+        fraction.map { String(format: "%.0f%%", $0 * 100) } ?? "—"
+    }
+}
