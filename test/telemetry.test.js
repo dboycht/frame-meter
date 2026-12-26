@@ -1,7 +1,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { Readable } = require('node:stream');
 const { normalize } = require('../src/model');
-const { FrameSamples, systemSampler } = require('../src/telemetry');
+const { FrameSamples, presentMonLines, systemSampler } = require('../src/telemetry');
 
 test('saved display settings retain all metrics and distinguish manual zero from live', () => {
   const input = {
@@ -31,6 +32,24 @@ test('displayed FPS uses the busiest swap chain and expires old readings', () =>
   samples.ingest('"game, test.exe",11,0x1,0,NA', 101);
   assert.equal(samples.read(102), 50);
   assert.equal(samples.read(2000), null);
+});
+
+test('PresentMon stdout decodes split BOM and Windows frame-time header', async () => {
+  const csv = 'Application,ProcessID,SwapChainAddress,Dropped,msBetweenDisplayChange,msFlipDelay\r\n' +
+    '"我的,游戏.exe",42,0x1,0,4.1667,0\r\n' +
+    '"我的,游戏.exe",42,0x1,1,1,0\r\n' +
+    '"我的,游戏.exe",42,0x1,0,4.1666,0';
+  for (const [encoding, input] of [['utf16le', '\uFEFF' + csv], ['utf8', csv]]) {
+    const bytes = Buffer.from(input, encoding);
+    const chunks = [bytes.subarray(0, 1)];
+    for (let offset = 1; offset < bytes.length; offset += 3) {
+      chunks.push(bytes.subarray(offset, offset + 3));
+    }
+    const samples = new FrameSamples();
+    for await (const line of presentMonLines(Readable.from(chunks))) samples.ingest(line, 100);
+    assert.ok(Math.abs(samples.read(100) - 240) < 0.01, encoding);
+    assert.equal(samples.read(1700), null);
+  }
 });
 
 test('system sampler returns a bounded memory percentage', () => {

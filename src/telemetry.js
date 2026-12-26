@@ -3,6 +3,8 @@ const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const { performance } = require('node:perf_hooks');
+const { Readable } = require('node:stream');
+const { StringDecoder } = require('node:string_decoder');
 
 function cpuTotals() {
   const times = os.cpus().map((core) => core.times);
@@ -40,6 +42,28 @@ function systemSampler() {
 
 const windowMs = 1500;
 
+function presentMonLines(stdout) {
+  async function* decode() {
+    let prefix = Buffer.alloc(0);
+    let decoder;
+    for await (let chunk of stdout) {
+      if (!decoder) {
+        chunk = Buffer.concat([prefix, chunk]);
+        if (chunk.length < 2) {
+          prefix = chunk;
+          continue;
+        }
+        const utf16 = chunk[0] === 0xff && chunk[1] === 0xfe;
+        decoder = new StringDecoder(utf16 ? 'utf16le' : 'utf8');
+        if (utf16) chunk = chunk.subarray(2);
+      }
+      yield decoder.write(chunk);
+    }
+    yield decoder ? decoder.end() : prefix.toString('utf8');
+  }
+  return createInterface({ input: Readable.from(decode()), crlfDelay: Infinity });
+}
+
 class FrameSamples {
   constructor() {
     this.columns = null;
@@ -50,15 +74,15 @@ class FrameSamples {
     const fields = Array.from(line.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g),
       (field) => field[1]?.replaceAll('""', '"') ?? field[2]);
     fields[0] = fields[0]?.replace(/^\uFEFF/, '');
-    if (fields[0] === 'Application') {
-      this.columns = Object.fromEntries(fields.map((name, index) => [name, index]));
+    if (fields[0]?.toLowerCase() === 'application') {
+      this.columns = Object.fromEntries(fields.map((name, index) => [name.toLowerCase(), index]));
       return;
     }
     const columns = this.columns;
     if (!columns) return;
-    const duration = Number(fields[columns.MsBetweenDisplayChange]);
-    if (!Number.isFinite(duration) || duration <= 0 || fields[columns.Dropped] === '1') return;
-    const key = fields[columns.ProcessID] + ':' + fields[columns.SwapChainAddress];
+    const duration = Number(fields[columns.msbetweendisplaychange]);
+    if (!Number.isFinite(duration) || duration <= 0 || fields[columns.dropped] === '1') return;
+    const key = fields[columns.processid] + ':' + fields[columns.swapchainaddress];
     if (!this.streams.has(key)) this.streams.set(key, []);
     this.streams.get(key).push({ now, duration });
   }
@@ -100,7 +124,11 @@ class FpsCapture {
     const samples = new FrameSamples();
     const capture = { binary, options, session, child, samples };
     this.capture = capture;
-    createInterface({ input: child.stdout }).on('line', (line) => samples.ingest(line, performance.now()));
+    const lines = presentMonLines(child.stdout);
+    lines.on('line', (line) => samples.ingest(line, performance.now()));
+    lines.on('error', () => {
+      if (this.capture === capture) this.status = '无法读取 PresentMon 输出';
+    });
     let errors = '';
     child.stderr.on('data', (chunk) => { errors = (errors + chunk.toString()).slice(-300); });
     child.on('error', (error) => {
@@ -136,4 +164,4 @@ class FpsCapture {
   }
 }
 
-module.exports = { systemSampler, FrameSamples, FpsCapture };
+module.exports = { systemSampler, FrameSamples, FpsCapture, presentMonLines };
