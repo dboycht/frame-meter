@@ -12,6 +12,9 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
     private var settings: SettingsWindow?
     private var timer: Timer?
     private var lastSample = Sample()
+    private var history: TrendHistory?
+    private var needOptionalMetrics = false
+    private var needNetwork = false
     private var visible = true
     private var screenAsleep = false
     private var inactiveSession = false
@@ -22,6 +25,7 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         preferences = smoke ? Preferences() : store.load()
+        configureMetrics()
         requestedPosition = preferences.position
         buildPanel()
         buildMenu()
@@ -91,11 +95,21 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
         return item
     }
 
-    private func sampleAndRender() {
+    private func configureMetrics() {
+        let requested = Template.referenced(preferences.template)
+        needOptionalMetrics = preferences.metrics.contains(.disk) || preferences.metrics.contains(.battery) ||
+            !requested.isDisjoint(with: ["disk", "battery"])
+        needNetwork = preferences.metrics.contains(.download) || preferences.metrics.contains(.upload) ||
+            !requested.isDisjoint(with: ["down", "up"])
+        let length = TrendHistory.capacity(preferences.historyLength ?? 30)
+        if preferences.showHistory != true { history = nil }
+        else if history?.length != length { history = TrendHistory(length: length) }
+    }
+
+    private func sampleAndRender(recordHistory: Bool = true) {
         guard !screenAsleep, !inactiveSession, visible || settings != nil else { return }
-        let optional = preferences.metrics.contains(.disk) || preferences.metrics.contains(.battery) ||
-            !Template.referenced(preferences.template).isDisjoint(with: ["disk", "battery"])
-        lastSample = telemetry.sample(optional: optional)
+        lastSample = telemetry.sample(optional: needOptionalMetrics, network: needNetwork)
+        if recordHistory { history?.append(lastSample) }
         render()
     }
 
@@ -103,9 +117,9 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
         guard let panel, !screenAsleep, !inactiveSession else { return }
         let editing = settings != nil
         let rows = Template.rows(preferences, sample: lastSample)
-        settings?.preview.show(preferences, rows: rows)
+        settings?.preview.show(preferences, rows: rows, trends: history)
         guard (visible || editing) && (!rows.isEmpty || editing) else { panel.orderOut(nil); return }
-        dashboard.show(preferences, rows: rows, editing: editing)
+        dashboard.show(preferences, rows: rows, editing: editing, trends: history)
         let size = dashboard.desiredSize
         let screen = NSScreen.main ?? NSScreen.screens.first
         guard let screen else { return }
@@ -134,7 +148,10 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
 
     private func resetTimer() {
         timer?.invalidate()
-        guard !screenAsleep, !inactiveSession, visible || settings != nil else { return }
+        guard !screenAsleep, !inactiveSession, visible || settings != nil else {
+            telemetry.pause()
+            return
+        }
         let period = Double(preferences.refreshMilliseconds) / 1000
         let next = Timer(timeInterval: period, repeats: true) { [weak self] _ in self?.sampleAndRender() }
         next.tolerance = period * 0.1
@@ -145,7 +162,10 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
     @objc private func toggleOverlay() {
         visible.toggle()
         statusItem?.menu?.items.first?.state = visible ? .on : .off
-        if !visible, let panel, panel.isVisible { requestedPosition = position(of: panel) }
+        if !visible, let panel, panel.isVisible {
+            requestedPosition = position(of: panel)
+            if settings == nil { history?.append(Sample()) }
+        }
         sampleAndRender()
         render()
         resetTimer()
@@ -159,15 +179,23 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
         }
 
         let previous = preferences
+        let previousHistory = history
         if let panel, panel.isVisible { discardPosition = position(of: panel) }
         else { discardPosition = requestedPosition ?? previous.position }
         let controller = SettingsWindow(preferences)
         controller.onPreview = { [weak self] draft in
             guard let self else { return }
             let intervalChanged = self.preferences.refreshMilliseconds != draft.refreshMilliseconds
+            let hadOptional = self.needOptionalMetrics
+            let hadNetwork = self.needNetwork
             self.preferences = draft
+            self.configureMetrics()
             if intervalChanged { self.resetTimer() }
-            self.sampleAndRender()
+            if hadOptional != self.needOptionalMetrics || hadNetwork != self.needNetwork {
+                self.sampleAndRender(recordHistory: false)
+            } else {
+                self.render()
+            }
         }
         controller.onSave = { [weak self] draft in
             guard let self else { return }
@@ -180,8 +208,10 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
             guard let self else { return }
             if !saved {
                 self.preferences = previous
+                self.history = previousHistory
                 self.requestedPosition = self.discardPosition
             }
+            self.configureMetrics()
             if !self.visible, let panel = self.panel, self.requestedPosition == nil {
                 self.requestedPosition = self.position(of: panel)
             }
@@ -226,6 +256,8 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
         if let panel, panel.isVisible { requestedPosition = position(of: panel) }
         panel?.orderOut(nil)
         timer?.invalidate()
+        telemetry.pause()
+        history?.append(Sample())
     }
 
     private func resume() {
@@ -234,28 +266,32 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
     }
 
     private func runSmoke() {
-        let initial = telemetry.sample(optional: true)
+        let initial = telemetry.sample(optional: true, network: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(300)) {
-            let sample = self.telemetry.sample(optional: true)
+            let sample = self.telemetry.sample(optional: true, network: true)
             let nativeSettings = SettingsWindow(Preferences())
             let size = nativeSettings.window?.contentView?.frame.size.width ?? 0
             let metrics = Template.rows(Preferences(), sample: sample)
             nativeSettings.preview.show(Preferences(), rows: metrics)
             let valid = initial.memoryTotal != nil && sample.cpu != nil && size > 0 &&
                 self.panel?.ignoresMouseEvents == true && self.statusItem?.menu?.items.count == 5 && metrics.count == 3 &&
-                self.renderSmokeStyles(metrics)
-            if valid { print("GUI smoke: AppKit launched, menu and settings constructed, all three styles rendered offscreen, click-through configured, live CPU/RAM sampled.") }
+                self.renderSmokeStyles(metrics, initial: initial, second: sample)
+            if valid { print("GUI smoke: menu/settings constructed; all three styles and trends rendered offscreen; click-through configured; live CPU/RAM sampled.") }
             else { FileHandle.standardError.write(Data("GUI smoke failed.\n".utf8)) }
             exit(valid ? 0 : 1)
         }
     }
 
-    private func renderSmokeStyles(_ rows: [DisplayRow]) -> Bool {
+    private func renderSmokeStyles(_ rows: [DisplayRow], initial: Sample, second: Sample) -> Bool {
         let preview = DashboardView(preview: false)
+        let trends = TrendHistory(length: 10)
+        trends.append(initial)
+        trends.append(second)
         for mode in OverlayMode.allCases {
             var configuration = Preferences()
             configuration.mode = mode
-            preview.show(configuration, rows: rows)
+            configuration.showHistory = true
+            preview.show(configuration, rows: rows, trends: trends)
             preview.frame = NSRect(origin: .zero, size: preview.desiredSize)
             guard let image = preview.bitmapImageRepForCachingDisplay(in: preview.bounds) else { return false }
             preview.cacheDisplay(in: preview.bounds, to: image)

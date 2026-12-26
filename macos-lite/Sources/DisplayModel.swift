@@ -13,7 +13,7 @@ enum OverlayMode: String, CaseIterable, Codable {
 }
 
 enum Metric: String, CaseIterable, Codable {
-    case cpu, ram, ramCapacity, battery, disk
+    case cpu, ram, ramCapacity, battery, disk, download, upload
 
     var title: String {
         switch self {
@@ -22,6 +22,8 @@ enum Metric: String, CaseIterable, Codable {
         case .ramCapacity: return "内存容量"
         case .battery: return "电池"
         case .disk: return "启动卷"
+        case .download: return "网络下行"
+        case .upload: return "网络上行"
         }
     }
 }
@@ -47,6 +49,9 @@ struct Preferences: Codable, Equatable {
     var spacing = 7
     var refreshMilliseconds = 1000
     var position: SavedPosition?
+    var showHistory: Bool?
+    var historyLength: Int?
+    var presets: [UserPreset]?
 
     func normalized() -> Self {
         var value = self
@@ -59,6 +64,8 @@ struct Preferences: Codable, Equatable {
         value.columns = min(3, max(1, columns))
         value.spacing = min(24, max(2, spacing))
         value.refreshMilliseconds = min(3000, max(500, refreshMilliseconds))
+        value.historyLength = TrendHistory.capacity(historyLength ?? 30)
+        if let presets { value.presets = Array(presets.prefix(30)) }
         if let point = position, !point.x.isFinite || !point.y.isFinite { value.position = nil }
         let defaults = Self()
         if !Self.isColor(value.textColor) { value.textColor = defaults.textColor }
@@ -100,6 +107,7 @@ struct DisplayRow: Equatable {
     var label: String
     var value: String
     var fraction: Double?
+    var trend: TrendMetric? = nil
 
     var text: String { label.isEmpty ? value : "\(label)  \(value)" }
 }
@@ -111,6 +119,8 @@ struct Sample: Equatable {
     var battery: Double?
     var diskUsed: UInt64?
     var diskTotal: UInt64?
+    var download: Double?
+    var upload: Double?
 
     var memoryFraction: Double? { Self.fraction(memoryUsed, memoryTotal) }
     var diskFraction: Double? { Self.fraction(diskUsed, diskTotal) }
@@ -124,7 +134,7 @@ struct Sample: Equatable {
 struct Template {
     static let maxCharacters = 900
     static let maxLines = 10
-    static let tokens = ["cpu", "ram", "ram_used", "ram_total", "ram_capacity", "battery", "disk"]
+    static let tokens = ["cpu", "ram", "ram_used", "ram_total", "ram_capacity", "battery", "disk", "down", "up"]
     static let example = "CPU {cpu} · 内存 {ram}\n已用 {ram_used} ／ {ram_total}"
     private static let pattern = try! NSRegularExpression(pattern: #"\{\{|\}\}|\{([a-zA-Z][a-zA-Z0-9_]*)\}"#)
 
@@ -149,24 +159,31 @@ struct Template {
         let capacity = pair(sample.memoryUsed, sample.memoryTotal)
         let disk = pair(sample.diskUsed, sample.diskTotal)
         let known = [
-            "cpu": DisplayRow(label: "CPU", value: percent(sample.cpu), fraction: sample.cpu),
-            "ram": DisplayRow(label: "内存", value: percent(sample.memoryFraction), fraction: sample.memoryFraction),
-            "ram_used": DisplayRow(label: "内存已用", value: amount(sample.memoryUsed), fraction: sample.memoryFraction),
+            "cpu": DisplayRow(label: "CPU", value: percent(sample.cpu), fraction: sample.cpu, trend: .cpu),
+            "ram": DisplayRow(label: "内存", value: percent(sample.memoryFraction), fraction: sample.memoryFraction, trend: .ram),
+            "ram_used": DisplayRow(label: "内存已用", value: amount(sample.memoryUsed), fraction: sample.memoryFraction, trend: .ram),
             "ram_total": DisplayRow(label: "内存总量", value: amount(sample.memoryTotal), fraction: nil),
-            "ram_capacity": DisplayRow(label: "内存容量", value: capacity, fraction: sample.memoryFraction),
-            "battery": DisplayRow(label: "电池", value: percent(sample.battery), fraction: sample.battery),
-            "disk": DisplayRow(label: "启动卷", value: disk, fraction: sample.diskFraction)
+            "ram_capacity": DisplayRow(label: "内存容量", value: capacity, fraction: sample.memoryFraction, trend: .ram),
+            "battery": DisplayRow(label: "电池", value: percent(sample.battery), fraction: sample.battery, trend: .battery),
+            "disk": DisplayRow(label: "启动卷", value: disk, fraction: sample.diskFraction, trend: .disk),
+            "down": DisplayRow(label: "网络下行", value: rate(sample.download), fraction: nil, trend: .download),
+            "up": DisplayRow(label: "网络上行", value: rate(sample.upload), fraction: nil, trend: .upload)
         ]
         let source = limit(preferences.template)
         if source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return preferences.metrics.compactMap { metric in
-                known[metric == .ramCapacity ? "ram_capacity" : metric.rawValue]
+                switch metric {
+                case .ramCapacity: return known["ram_capacity"]
+                case .download: return known["down"]
+                case .upload: return known["up"]
+                default: return known[metric.rawValue]
+                }
             }
         }
         return source.components(separatedBy: "\n").map { line in
             let text = line as NSString
             var offset = 0, output = ""
-            var meter: Double?
+            var representative: DisplayRow?
             for match in pattern.matches(in: line, range: NSRange(location: 0, length: text.length)) {
                 output += text.substring(with: NSRange(location: offset, length: match.range.location - offset))
                 defer { offset = NSMaxRange(match.range) }
@@ -175,13 +192,13 @@ struct Template {
                     output += String(text.substring(with: match.range).prefix(1))
                 } else if let value = known[text.substring(with: token).lowercased()] {
                     output += value.value
-                    if meter == nil { meter = value.fraction }
+                    if representative == nil && value.trend != nil { representative = value }
                 } else {
                     output += text.substring(with: match.range)
                 }
             }
             output += text.substring(from: offset)
-            return DisplayRow(label: "", value: output, fraction: meter)
+            return DisplayRow(label: "", value: output, fraction: representative?.fraction, trend: representative?.trend)
         }
     }
 
@@ -196,5 +213,12 @@ struct Template {
 
     private static func percent(_ fraction: Double?) -> String {
         fraction.map { String(format: "%.0f%%", $0 * 100) } ?? "—"
+    }
+
+    private static func rate(_ bytes: Double?) -> String {
+        guard let bytes else { return "—" }
+        if bytes >= 1_048_576 { return String(format: "%.2f MiB/s", bytes / 1_048_576) }
+        if bytes >= 1024 { return String(format: "%.1f KiB/s", bytes / 1024) }
+        return String(format: "%.0f B/s", bytes)
     }
 }

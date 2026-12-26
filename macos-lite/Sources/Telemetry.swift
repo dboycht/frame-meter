@@ -19,10 +19,16 @@ final class Telemetry {
     private var lastOptionalRead: TimeInterval = -.infinity
     private var battery: Double?
     private var disk: (used: UInt64, total: UInt64)?
+    private let network = NetworkTelemetry()
 
     deinit { mach_port_deallocate(mach_task_self_, host) }
 
-    func sample(optional: Bool) -> Sample {
+    func pause() {
+        lastCPU = nil
+        network.reset()
+    }
+
+    func sample(optional: Bool, network enabled: Bool = false) -> Sample {
         let cpu = cpuTicks()
         let usage = cpu.flatMap { current in lastCPU.flatMap { current.usage(since: $0) } }
         lastCPU = cpu
@@ -33,9 +39,11 @@ final class Telemetry {
             disk = diskUsage()
             lastOptionalRead = now
         }
+        if !enabled { network.reset() }
+        let rate = enabled ? network.sample(at: now) : nil
         return Sample(cpu: usage, memoryUsed: memory?.used, memoryTotal: memory?.total,
                       battery: optional ? battery : nil, diskUsed: optional ? disk?.used : nil,
-                      diskTotal: optional ? disk?.total : nil)
+                      diskTotal: optional ? disk?.total : nil, download: rate?.download, upload: rate?.upload)
     }
 
     private func cpuTicks() -> CPUTicks? {

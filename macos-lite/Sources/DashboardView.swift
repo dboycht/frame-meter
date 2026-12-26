@@ -25,6 +25,7 @@ private struct DashboardLayout {
     let cellWidth: CGFloat
     let cellHeight: CGFloat
     let spacing: CGFloat
+    let trendHeight: CGFloat
     let padding: CGFloat = 10
     let size: NSSize
 
@@ -37,6 +38,7 @@ private struct DashboardLayout {
             ?? NSFont.systemFont(ofSize: pointSize, weight: .medium)
         font = face
         spacing = CGFloat(preferences.spacing)
+        trendHeight = preferences.showHistory == true && displayRows.contains(where: { $0.trend != nil }) ? 19 : 0
         let rowLength = editing ? rows.count + 1 : rows.count
         let columnCount = preferences.mode == .dashboard ? max(1, min(preferences.columns, rowLength)) : 1
         columns = columnCount
@@ -46,20 +48,20 @@ private struct DashboardLayout {
         case .text:
             let widthUsed = displayRows.map { ($0.text as NSString).size(withAttributes: [.font: face]).width }.max() ?? 0
             cellWidth = min(width, max(1, ceil(widthUsed)))
-            cellHeight = textHeight
+            cellHeight = textHeight + trendHeight
         case .bars:
             cellWidth = width
-            cellHeight = textHeight + 24
+            cellHeight = textHeight + 24 + trendHeight
         case .dashboard:
             cellWidth = max(62, (width - spacing * CGFloat(columnCount - 1)) / CGFloat(columnCount))
-            cellHeight = textHeight + 48
+            cellHeight = textHeight + 48 + trendHeight
         }
         let rowCount = max(1, (rowLength + columnCount - 1) / columnCount)
         size = NSSize(width: padding * 2 + cellWidth * CGFloat(columnCount) + spacing * CGFloat(columnCount - 1),
                       height: padding * 2 + cellHeight * CGFloat(rowCount) + spacing * CGFloat(rowCount - 1))
     }
 
-    func draw(showBackground: Bool) {
+    func draw(showBackground: Bool, history: TrendHistory?) {
         guard !rows.isEmpty else { return }
         let base = NSColor(hex: preferences.backgroundColor)
         let ink = NSColor(hex: preferences.textColor)
@@ -78,22 +80,23 @@ private struct DashboardLayout {
                     .withAlphaComponent(alpha) ?? base.withAlphaComponent(alpha))
             }
 
+            let main = NSRect(x: x, y: y, width: rect.width, height: rect.height - trendHeight)
             let textRect: NSRect
             switch preferences.mode {
             case .text:
-                textRect = rect
+                textRect = main
             case .bars:
-                textRect = NSRect(x: x + 9, y: y + 7, width: rect.width - 18, height: rect.height - 22)
+                textRect = NSRect(x: x + 9, y: y + 7, width: main.width - 18, height: main.height - 22)
                 if let fraction = row.fraction {
-                    let track = NSRect(x: x + 9, y: y + rect.height - 12, width: rect.width - 18, height: 4)
+                    let track = NSRect(x: x + 9, y: main.maxY - 12, width: main.width - 18, height: 4)
                     rounded(track, radius: 2, color: accent.withAlphaComponent(0.24))
                     rounded(NSRect(x: track.minX, y: track.minY, width: track.width * fraction, height: 4), radius: 2, color: accent)
                 }
             case .dashboard:
-                textRect = NSRect(x: x + 6, y: rect.midY + 6, width: rect.width - 12, height: rect.height / 2 - 10)
+                textRect = NSRect(x: x + 6, y: main.midY + 6, width: main.width - 12, height: main.height / 2 - 10)
                 if let fraction = row.fraction {
-                    let center = NSPoint(x: rect.midX, y: rect.midY + 4)
-                    let radius = min(rect.width / 2 - 11, 31)
+                    let center = NSPoint(x: main.midX, y: main.midY + 4)
+                    let radius = min(main.width / 2 - 11, 31)
                     arc(center: center, radius: radius, sweep: 180, color: accent.withAlphaComponent(0.24))
                     if fraction > 0 { arc(center: center, radius: radius, sweep: 180 * fraction, color: accent) }
                 }
@@ -111,6 +114,10 @@ private struct DashboardLayout {
             ]
             (row.text as NSString).draw(with: textRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
                                         attributes: attributes)
+            if trendHeight > 0, let metric = row.trend, let series = history?.series(for: metric) {
+                let graph = NSRect(x: x + 7, y: main.maxY + 2, width: rect.width - 14, height: trendHeight - 7)
+                drawTrend(series, in: graph, color: accent, scaled: metric.isRate)
+            }
         }
     }
 
@@ -130,6 +137,25 @@ private struct DashboardLayout {
         path.lineCapStyle = .round
         path.stroke()
     }
+
+    private func drawTrend(_ series: TrendSeries, in rect: NSRect, color: NSColor, scaled: Bool) {
+        guard rect.width > 0, rect.height > 0, series.count > 1 else { return }
+        let maximum = scaled ? (0..<series.count).reduce(1.0) { max($0, series[$1] ?? 0) } : 1
+        let path = NSBezierPath()
+        let step = rect.width / CGFloat(series.count - 1)
+        var connected = false
+        for index in 0..<series.count {
+            guard let value = series[index] else { connected = false; continue }
+            let point = NSPoint(x: rect.minX + CGFloat(index) * step,
+                                y: rect.maxY - rect.height * min(1, max(0, value / maximum)))
+            if connected { path.line(to: point) }
+            else { path.move(to: point); connected = true }
+        }
+        path.lineWidth = 1.35
+        path.lineJoinStyle = .round
+        color.setStroke()
+        path.stroke()
+    }
 }
 
 final class DashboardView: NSView {
@@ -138,6 +164,8 @@ final class DashboardView: NSView {
     private var previousPreferences: Preferences?
     private var previousRows: [DisplayRow] = []
     private var previousEditing = false
+    private var history: TrendHistory?
+    private var historyRevision: UInt?
     let preview: Bool
 
     init(preview: Bool) {
@@ -150,15 +178,20 @@ final class DashboardView: NSView {
     required init?(coder: NSCoder) { nil }
     override var isFlipped: Bool { true }
 
-    func show(_ preferences: Preferences, rows: [DisplayRow], editing: Bool = false) {
-        guard previousPreferences != preferences || previousRows != rows || previousEditing != editing else { return }
-        previousPreferences = preferences
-        previousRows = rows
-        previousEditing = editing
-        layout = DashboardLayout(preferences: preferences, rows: rows, editing: editing)
-        backdrop = !preferences.transparent || editing
-        setAccessibilityValue(rows.map(\.text).joined(separator: "\n"))
-        needsDisplay = true
+    func show(_ preferences: Preferences, rows: [DisplayRow], editing: Bool = false, trends: TrendHistory? = nil) {
+        let layoutChanged = previousPreferences != preferences || previousRows != rows || previousEditing != editing
+        let historyChanged = history !== trends || historyRevision != trends?.revision
+        if layoutChanged {
+            previousPreferences = preferences
+            previousRows = rows
+            previousEditing = editing
+            layout = DashboardLayout(preferences: preferences, rows: rows, editing: editing)
+            backdrop = !preferences.transparent || editing
+            setAccessibilityValue(rows.map(\.text).joined(separator: "\n"))
+        }
+        history = trends
+        historyRevision = trends?.revision
+        if layoutChanged || historyChanged { needsDisplay = true }
     }
 
     var desiredSize: NSSize { layout.size }
@@ -178,7 +211,7 @@ final class DashboardView: NSView {
         context.translateBy(x: (bounds.width - layout.size.width * scale) / 2,
                             y: (bounds.height - layout.size.height * scale) / 2)
         context.scaleBy(x: scale, y: scale)
-        layout.draw(showBackground: backdrop)
+        layout.draw(showBackground: backdrop, history: history)
         context.restoreGState()
     }
 }

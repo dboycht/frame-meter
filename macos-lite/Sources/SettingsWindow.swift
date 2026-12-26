@@ -20,6 +20,10 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
     private let opacity = NSSlider(value: 88, minValue: 20, maxValue: 100, target: nil, action: nil)
     private let spacing = NSSlider(value: 7, minValue: 2, maxValue: 24, target: nil, action: nil)
     private let refresh = NSSlider(value: 1000, minValue: 500, maxValue: 3000, target: nil, action: nil)
+    private let history = NSButton(checkboxWithTitle: "显示微型趋势线", target: nil, action: nil)
+    private let historyLength = NSSlider(value: 30, minValue: 10, maxValue: 120, target: nil, action: nil)
+    private let presets = NSPopUpButton()
+    private let presetStatus = NSTextField(wrappingLabelWithString: "选中预设并应用，可在保存前继续修改。")
     private let columns = NSPopUpButton()
     private let transparent = NSButton(checkboxWithTitle: "透明底板", target: nil, action: nil)
     private let foreground = NSColorWell()
@@ -52,29 +56,16 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
         let appearance = NSStackView()
         let editor = NSStackView()
         let metrics = NSStackView()
+        let presetPage = NSStackView()
         addPage("外观", appearance, to: tabs)
         addPage("显示模板", editor, to: tabs)
         addPage("监控指标", metrics, to: tabs)
+        addPage("显示预设", presetPage, to: tabs)
 
         style.addItems(withTitles: OverlayMode.allCases.map(\.title))
         style.selectItem(at: OverlayMode.allCases.firstIndex(of: draft.mode) ?? 0)
-        family.addItem(withTitle: "系统字体")
         families = NSFontManager.shared.availableFontFamilies
-        if !draft.fontFamily.isEmpty && !families.contains(draft.fontFamily) { families.append(draft.fontFamily) }
-        families.sort { $0.localizedStandardCompare($1) == .orderedAscending }
-        family.addItems(withTitles: families)
-        family.selectItem(at: draft.fontFamily.isEmpty ? 0 : (families.firstIndex(of: draft.fontFamily) ?? 0) + 1)
         columns.addItems(withTitles: ["一列", "两列", "三列"])
-        columns.selectItem(at: draft.columns - 1)
-        transparent.state = draft.transparent ? .on : .off
-        foreground.color = NSColor(hex: draft.textColor)
-        accent.color = NSColor(hex: draft.accentColor)
-        background.color = NSColor(hex: draft.backgroundColor)
-        fontPointSize.integerValue = draft.fontSize
-        width.integerValue = draft.width
-        opacity.integerValue = draft.opacity
-        spacing.integerValue = draft.spacing
-        refresh.integerValue = draft.refreshMilliseconds
         appearance.addArrangedSubview(row("显示样式", style))
         appearance.addArrangedSubview(row("字体", family))
         slider("字号", fontPointSize, " pt", on: appearance)
@@ -110,7 +101,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
         editor.addArrangedSubview(scrollingEditor)
         scrollingEditor.widthAnchor.constraint(equalTo: editor.widthAnchor).isActive = true
 
-        tokens.addItems(withTitles: Template.tokens.map { "{\($0)}" })
+        let captions = ["CPU", "内存占用", "已用内存", "物理内存", "内存容量", "电池", "启动卷", "网络下行", "网络上行"]
+        tokens.addItems(withTitles: zip(Template.tokens, captions).map { "{\($0.0)}  \($0.1)" })
         let actions = NSStackView(views: [tokens, button("插入", #selector(insertToken)), button("示例", #selector(example)),
                                           button("恢复自动", #selector(clearTemplate))])
         actions.orientation = .horizontal
@@ -127,10 +119,20 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
             metrics.addArrangedSubview(checkbox)
         }
         slider("刷新间隔", refresh, " ms", on: metrics)
+        metrics.addArrangedSubview(history)
+        slider("历史长度", historyLength, " 点", on: metrics)
         let details = NSTextField(wrappingLabelWithString: "启动卷显示用户主目录所在卷的已用容量。电池在检测到内置电池时出数。")
         details.textColor = .secondaryLabelColor
         metrics.addArrangedSubview(details)
         details.widthAnchor.constraint(lessThanOrEqualTo: metrics.widthAnchor).isActive = true
+        presetPage.addArrangedSubview(row("显示预设", presets))
+        presetPage.addArrangedSubview(NSStackView(views: [
+            button("应用", #selector(applyPreset)), button("存为新预设…", #selector(savePreset)),
+            button("移除自定义预设", #selector(removePreset))
+        ]))
+        presetStatus.textColor = .secondaryLabelColor
+        presetPage.addArrangedSubview(presetStatus)
+        presetStatus.widthAnchor.constraint(lessThanOrEqualTo: presetPage.widthAnchor).isActive = true
 
         let previewTitle = NSTextField(labelWithString: "实时预览")
         previewTitle.font = .systemFont(ofSize: 14, weight: .semibold)
@@ -177,9 +179,101 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
         ])
 
         let controls: [NSControl] = [style, family, columns, transparent, foreground, accent, background,
-                                    fontPointSize, width, opacity, spacing, refresh]
+                                    fontPointSize, width, opacity, spacing, refresh, history, historyLength]
         controls.forEach { $0.target = self; $0.action = #selector(update) }
+        loadControls()
+        reloadPresets()
         update()
+    }
+
+    private func loadControls() {
+        style.selectItem(at: OverlayMode.allCases.firstIndex(of: draft.mode) ?? 0)
+        family.removeAllItems()
+        family.addItem(withTitle: "系统字体")
+        if !draft.fontFamily.isEmpty && !families.contains(draft.fontFamily) { families.append(draft.fontFamily) }
+        families.sort { $0.localizedStandardCompare($1) == .orderedAscending }
+        family.addItems(withTitles: families)
+        family.selectItem(at: draft.fontFamily.isEmpty ? 0 : (families.firstIndex(of: draft.fontFamily) ?? 0) + 1)
+        columns.selectItem(at: draft.columns - 1)
+        transparent.state = draft.transparent ? .on : .off
+        foreground.color = NSColor(hex: draft.textColor)
+        accent.color = NSColor(hex: draft.accentColor)
+        background.color = NSColor(hex: draft.backgroundColor)
+        fontPointSize.integerValue = draft.fontSize
+        width.integerValue = draft.width
+        opacity.integerValue = draft.opacity
+        spacing.integerValue = draft.spacing
+        refresh.integerValue = draft.refreshMilliseconds
+        history.state = draft.showHistory == true ? .on : .off
+        historyLength.integerValue = draft.historyLength ?? 30
+        template.string = draft.template
+        for (metric, checkbox) in checks { checkbox.state = draft.metrics.contains(metric) ? .on : .off }
+    }
+
+    private var availablePresets: [UserPreset] { UserPreset.builtIn + (draft.presets ?? []) }
+
+    private func reloadPresets() {
+        presets.removeAllItems()
+        presets.addItems(withTitles: availablePresets.map(\.name))
+    }
+
+    @objc private func applyPreset() {
+        let index = presets.indexOfSelectedItem
+        guard availablePresets.indices.contains(index) else { return }
+        let selected = availablePresets[index]
+        draft = selected.apply(to: draft)
+        loadControls()
+        update()
+        presetStatus.stringValue = "正在预览「\(selected.name)」。保存才会应用。"
+    }
+
+    @objc private func savePreset() {
+        guard let window else { return }
+        guard (draft.presets?.count ?? 0) < 30 else {
+            presetStatus.stringValue = "最多保存 30 个自定义预设。"
+            return
+        }
+        guard template.string == Template.limit(template.string) else {
+            presetStatus.stringValue = "请先把模板缩短至 10 行、900 个字符以内。"
+            return
+        }
+        update()
+        let prompt = NSAlert()
+        prompt.messageText = "保存新的显示预设"
+        prompt.addButton(withTitle: "加入列表")
+        prompt.addButton(withTitle: "取消")
+        let name = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
+        name.placeholderString = "预设名称"
+        prompt.accessoryView = name
+        prompt.window.initialFirstResponder = name
+        prompt.beginSheetModal(for: window) { [weak self] result in
+            guard let self, result == .alertFirstButtonReturn else { return }
+            let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty, title.count <= 30,
+                  !self.availablePresets.contains(where: { $0.name.localizedCaseInsensitiveCompare(title) == .orderedSame }) else {
+                self.presetStatus.stringValue = "请输入不重名的名称，最多 30 个字符。"
+                return
+            }
+            var items = self.draft.presets ?? []
+            items.append(UserPreset(name: title, settings: self.draft))
+            self.draft.presets = items
+            self.reloadPresets()
+            self.presets.selectItem(at: self.availablePresets.count - 1)
+            self.presetStatus.stringValue = "已加入「\(title)」，点保存后写入。"
+        }
+    }
+
+    @objc private func removePreset() {
+        var current = draft.presets ?? []
+        let index = presets.indexOfSelectedItem - UserPreset.builtIn.count
+        guard current.indices.contains(index) else {
+            presetStatus.stringValue = "请选择要移除的自定义预设。"
+            return
+        }
+        let name = current.remove(at: index).name
+        draft.presets = current
+        reloadPresets()
+        presetStatus.stringValue = "已从草稿移除「\(name)」。取消可恢复。"
     }
 
     private func addPage(_ title: String, _ stack: NSStackView, to tabs: NSTabView) {
@@ -245,6 +339,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
         draft.columns = columns.indexOfSelectedItem + 1
         draft.spacing = spacing.integerValue
         draft.refreshMilliseconds = refresh.integerValue
+        draft.showHistory = history.state == .on
+        draft.historyLength = historyLength.integerValue
         draft.metrics = checks.filter { $0.1.state == .on }.map { $0.0 }
         draft.template = Template.limit(template.string)
         let unknown = Template.referenced(draft.template).subtracting(Template.tokens).sorted()
@@ -252,15 +348,17 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
             : unknown.isEmpty ? "双花括号可输入原样花括号，例 {{cpu}}。"
             : "原样保留未识别占位符 " + unknown.prefix(4).joined(separator: "、")
         columns.isEnabled = draft.mode == .dashboard
+        historyLength.isEnabled = draft.showHistory == true
         sliderLabels.forEach { $0.1.stringValue = "\($0.0.integerValue)\($0.2)" }
         onPreview?(draft.normalized())
     }
 
     func textDidChange(_ notification: Notification) { update() }
     @objc private func insertToken() {
-        guard let title = tokens.titleOfSelectedItem else { return }
+        let index = tokens.indexOfSelectedItem
+        guard Template.tokens.indices.contains(index) else { return }
         window?.makeFirstResponder(template)
-        template.insertText(title, replacementRange: template.selectedRange())
+        template.insertText("{\(Template.tokens[index])}", replacementRange: template.selectedRange())
         update()
     }
     @objc private func example() { template.string = Template.example; update() }
@@ -268,6 +366,12 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
     @objc private func cancel() { close() }
 
     @objc private func save() {
+        guard template.string == Template.limit(template.string) else {
+            let alert = NSAlert()
+            alert.messageText = "模板最多 10 行、900 个字符"
+            if let window { alert.beginSheetModal(for: window) }
+            return
+        }
         update()
         do {
             try onSave?(draft.normalized())
