@@ -23,7 +23,7 @@ internal sealed class PreviewSurface : Control
 
     internal void UpdateView(Options style, IList<OverlayRow> data)
     {
-        string key = string.Join("\n", data.Select(row => row.Text + "\t" + row.Proportion));
+        string key = string.Join("\n", data.Select(row => row.Fingerprint));
         if (style == options && key == fingerprint) return;
         rows = data;
         options = style;

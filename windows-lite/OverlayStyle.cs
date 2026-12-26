@@ -36,6 +36,9 @@ internal static class OverlayStyle
                 float maxText = paths.Max(path => path.GetBounds().Width);
                 float maxTextHeight = paths.Max(path => path.GetBounds().Height);
                 float lineHeight = Math.Max(maxTextHeight, em * 1.16f);
+                if (options.UseItems)
+                    return RenderItems(options, entries, paths, edge, scale, padding, gap, stroke, columnWidth,
+                        maxText, lineHeight, em, ink, accent, panel, editing);
                 int columns = mode == OverlayMode.Dashboard ? Math.Min(entries.Count, Clamp(options.Columns, 1, 4)) : 1;
                 int rowCount = (entries.Count + columns - 1) / columns;
                 float inset = padding + stroke;
@@ -78,6 +81,91 @@ internal static class OverlayStyle
             } finally {
                 foreach (var path in paths) path.Dispose();
             }
+        }
+    }
+
+    static Bitmap RenderItems(Options options, IList<OverlayRow> rows, GraphicsPath[] paths, Pen edge,
+        float scale, float padding, float gap, float stroke, float available, float maxText, float lineHeight,
+        float em, Color ink, Color accent, Color panel, bool editing)
+    {
+        bool hasGraphics = rows.Any(row => row.Appearance.HasValue && row.Appearance != ItemAppearance.Text);
+        float contentWidth = hasGraphics ? available : Math.Min(available, Math.Max(1, maxText));
+        float inset = padding + stroke;
+        var heights = rows.Select(row => ExtraHeight(row.Appearance, em)).ToArray();
+        int width = (int)Math.Ceiling(inset * 2 + contentWidth);
+        int height = (int)Math.Ceiling(inset * 2 + lineHeight * rows.Count + heights.Sum() + gap * (rows.Count - 1));
+        var image = new Bitmap(width, height, PixelFormat.Format32bppPArgb);
+        try {
+            using (var graphics = Graphics.FromImage(image)) {
+                graphics.Clear(Color.Transparent);
+                graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                if (!options.TextOnly || editing)
+                    FillRound(graphics, new RectangleF(0, 0, width, height), 12 * scale, panel);
+                float y = inset;
+                for (int i = 0; i < rows.Count; i++) {
+                    OverlayRow row = rows[i];
+                    var appearance = row.Appearance ?? ItemAppearance.Text;
+                    Color lineInk = row.ItemColor.HasValue ? Color.FromArgb(row.ItemColor.Value) : ink;
+                    Color meterInk = row.ItemColor.HasValue ? lineInk : accent;
+                    float textY = y;
+                    float shrink = 0;
+                    var tile = new RectangleF(inset, y, contentWidth, lineHeight + heights[i]);
+                    if (appearance != ItemAppearance.Text) {
+                        Color tilePanel = Color.FromArgb(panel.A, ControlTint(panel));
+                        FillRound(graphics, tile, 8 * scale, tilePanel);
+                        shrink = Math.Max(padding, 8 * scale);
+                        textY += appearance == ItemAppearance.Gauge ? Math.Max(0, heights[i] - padding / 2) : padding / 2;
+                        if (row.Graphable && (appearance == ItemAppearance.Bars || appearance == ItemAppearance.Gauge))
+                            DrawMeter(graphics, appearance == ItemAppearance.Bars ? OverlayMode.Bars : OverlayMode.Dashboard,
+                                tile, row.Proportion, meterInk, scale);
+                        if (appearance == ItemAppearance.Trend && row.History != null)
+                            DrawTrend(graphics, row.History, new RectangleF(tile.Left + shrink, tile.Bottom - heights[i] + 3 * scale,
+                                Math.Max(1, tile.Width - shrink * 2), Math.Max(1, heights[i] - 8 * scale)), meterInk, scale);
+                    }
+                    DrawText(graphics, paths[i], lineInk, edge, options.TextAlignment, inset + shrink, textY,
+                        Math.Max(1, contentWidth - shrink * 2), lineHeight);
+                    y += tile.Height + gap;
+                }
+            }
+            return image;
+        } catch {
+            image.Dispose();
+            throw;
+        }
+    }
+
+    static Color ControlTint(Color baseColor)
+    {
+        return Color.FromArgb(Math.Min(255, baseColor.R + 13), Math.Min(255, baseColor.G + 13), Math.Min(255, baseColor.B + 13));
+    }
+
+    static float ExtraHeight(ItemAppearance? style, float em)
+    {
+        switch (style) {
+        case ItemAppearance.Bars: return em * .85f;
+        case ItemAppearance.Gauge: return em * 1.65f;
+        case ItemAppearance.Trend: return em * 1.2f;
+        default: return 0;
+        }
+    }
+
+    static void DrawTrend(Graphics graphics, MetricHistory history, RectangleF area, Color color, float scale)
+    {
+        if (history.Count < 2) return;
+        double max = 1;
+        for (int i = 0; i < history.Count; i++) max = Math.Max(max, history[i] ?? 0);
+        using (var path = new GraphicsPath())
+        using (var pen = new Pen(color, 1.45f * scale) { LineJoin = LineJoin.Round }) {
+            PointF? last = null;
+            for (int i = 0; i < history.Count; i++) {
+                double? value = history[i];
+                if (!value.HasValue) { path.StartFigure(); last = null; continue; }
+                var point = new PointF(area.Left + area.Width * i / (history.Count - 1),
+                    area.Bottom - area.Height * (float)(value.Value / max));
+                if (last.HasValue) path.AddLine(last.Value, point);
+                last = point;
+            }
+            if (path.PointCount > 1) graphics.DrawPath(pen, path);
         }
     }
 

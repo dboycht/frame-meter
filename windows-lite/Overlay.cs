@@ -62,7 +62,7 @@ sealed class Overlay : Form
 
     public void Display(IList<OverlayRow> rows)
     {
-        string next = string.Join("\n", rows.Select(row => row.Text + "\t" + row.Proportion));
+        string next = string.Join("\n", rows.Select(row => row.Fingerprint));
         current = rows;
         if (next != fingerprint) {
             fingerprint = next;

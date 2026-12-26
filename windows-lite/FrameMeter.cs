@@ -13,24 +13,6 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Xml.Serialization;
 
-public sealed class Options
-{
-    public bool TextOnly = true, Cpu = true, Ram = true, Fps = true, FpsPercent;
-    public bool LowFps, Gpu, DedicatedGpuMemory, SharedGpuMemory, RamCapacity;
-    public string ProcessName = "", FontName = "Segoe UI";
-    public string CpuLabel = "CPU", RamLabel = "内存", FpsLabel = "FPS";
-    public int Target = 144, FontSize = 18, Text = Color.White.ToArgb();
-    public bool TextOutline = true;
-    public int OutlineColor = Color.Black.ToArgb(), OutlineWidth = 2;
-    public int X = int.MinValue, Y = int.MinValue;
-    public OverlayMode DisplayMode = OverlayMode.Text;
-    public OverlayTextAlignment TextAlignment = OverlayTextAlignment.Left;
-    public string DisplayText = "";
-    public int PanelWidth = 400, Columns = 2, Spacing = 4, Padding = 7, Decimals = 0, RefreshInterval = 350;
-    public int Accent = Color.FromArgb(185, 246, 110).ToArgb();
-    public int Background = Color.FromArgb(27, 31, 38).ToArgb(), BackgroundOpacity = 92;
-}
-
 static class Native
 {
     [DllImport("kernel32.dll")] internal static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
@@ -219,6 +201,7 @@ sealed class FrameMeter : ApplicationContext
     readonly FrameCapture capture = new FrameCapture();
     readonly GpuTelemetry gpu = new GpuTelemetry();
     readonly Timer timer = new Timer { Interval = 350 };
+    readonly Dictionary<string, MetricHistory> history = new Dictionary<string, MetricHistory>(StringComparer.OrdinalIgnoreCase);
     readonly NotifyIcon tray;
     readonly Icon appIcon;
     static readonly string ConfigPath = Path.Combine(
@@ -277,7 +260,7 @@ sealed class FrameMeter : ApplicationContext
         menu.Items.Add("退出", null, (sender, e) => ExitThread());
         tray = new NotifyIcon { Icon = appIcon, Text = "Frame Meter Lite", ContextMenuStrip = menu, Visible = true };
         capture.Start(options.ProcessName);
-        timer.Tick += (sender, e) => Refresh();
+        timer.Tick += (sender, e) => Refresh(true);
         Refresh();
         timer.Start();
     }
@@ -289,7 +272,7 @@ sealed class FrameMeter : ApplicationContext
         timer.Interval = OverlayStyle.Clamp(options.RefreshInterval, 150, 3000);
     }
 
-    void Refresh()
+    void Refresh(bool sampleHistory = false)
     {
         var metrics = new LiveMetrics();
         long idle, kernel, user;
@@ -318,7 +301,7 @@ sealed class FrameMeter : ApplicationContext
             metrics.Dedicated = sample.Dedicated;
             metrics.Shared = sample.Shared;
         }
-        var rows = display.Render(metrics);
+        var rows = display.Render(metrics, history, sampleHistory);
         if (!picking) overlay.Display(rows);
         if (settingsPreview != null) settingsPreview.UpdateView(options, rows);
     }
@@ -481,13 +464,17 @@ sealed class FrameMeter : ApplicationContext
         row("游戏进程名", processes);
         row("", pickStatus);
         row("采集状态", status);
+        var itemSettings = new ItemSettings(window.Page("独立显示项"), saved);
+        var presetSettings = new PresetSettings(window.Page("显示预设"), saved);
         window.About(appIcon);
         window.Shown += (sender, e) => {
             if (about) window.ShowAbout();
             else window.SelectPage(0);
         };
 
+        bool applyingPreset = false;
         Action preview = () => {
+            if (applyingPreset) return;
             options = new Options {
                 TextOnly = textOnly.Checked, Cpu = cpu.Checked, Ram = ram.Checked, Fps = fps.Checked,
                 LowFps = lowFps.Checked, Gpu = gpuLoad.Checked, DedicatedGpuMemory = dedicated.Checked,
@@ -502,17 +489,56 @@ sealed class FrameMeter : ApplicationContext
                 DisplayText = templateBox.Text, PanelWidth = (int)width.Value, Columns = (int)columns.Value,
                 Spacing = (int)spacing.Value, Padding = (int)padding.Value, Decimals = (int)decimals.Value,
                 RefreshInterval = (int)interval.Value, Accent = accentColor, Background = backgroundColor,
-                BackgroundOpacity = (int)opacity.Value, X = overlay.Left, Y = overlay.Top
+                BackgroundOpacity = (int)opacity.Value, X = overlay.Left, Y = overlay.Top,
+                UseItems = itemSettings.Enabled, Items = itemSettings.Snapshot(), Presets = presetSettings.Snapshot()
             };
             ApplyStyle();
             string[] unknown = display.UnknownTokens();
             templateStatus.Text = display.TooManyLines ? "模板最多 12 行。" : unknown.Length > 0
                 ? "原样显示未识别的占位符 " + string.Join("、", unknown.Take(3))
                 : "可用双大括号输入原样花括号，例如 {{FPS}}。";
-            columns.Enabled = options.DisplayMode == OverlayMode.Dashboard;
-            chooseAccent.Enabled = options.DisplayMode != OverlayMode.Text;
-            chooseBackground.Enabled = opacity.Enabled = !options.TextOnly || options.DisplayMode != OverlayMode.Text;
+            columns.Enabled = !options.UseItems && options.DisplayMode == OverlayMode.Dashboard;
+            chooseAccent.Enabled = options.UseItems || options.DisplayMode != OverlayMode.Text;
+            chooseBackground.Enabled = opacity.Enabled = !options.TextOnly || options.UseItems || options.DisplayMode != OverlayMode.Text;
             Refresh();
+        };
+        itemSettings.Changed += preview;
+        presetSettings.Capture = () => {
+            preview();
+            return options.Snapshot();
+        };
+        presetSettings.Apply += profile => {
+            applyingPreset = true;
+            try {
+                itemSettings.Restore(profile);
+                textOnly.Checked = profile.TextOnly;
+                cpu.Checked = profile.Cpu; ram.Checked = profile.Ram; fps.Checked = profile.Fps;
+                lowFps.Checked = profile.LowFps; gpuLoad.Checked = profile.Gpu;
+                dedicated.Checked = profile.DedicatedGpuMemory; shared.Checked = profile.SharedGpuMemory;
+                ramCapacity.Checked = profile.RamCapacity; percent.Checked = profile.FpsPercent;
+                labels[0].Text = profile.CpuLabel ?? "";
+                labels[1].Text = profile.FpsLabel ?? "";
+                labels[2].Text = profile.RamLabel ?? "";
+                string fontName = string.IsNullOrWhiteSpace(profile.FontName) ? "Segoe UI" : profile.FontName;
+                int fontIndex = font.FindStringExact(fontName);
+                font.SelectedIndex = fontIndex >= 0 ? fontIndex : font.Items.Add(fontName);
+                size.Value = OverlayStyle.Clamp(profile.FontSize, 10, 48);
+                color = profile.Text;
+                outline.Checked = profile.TextOutline;
+                outlineColor = profile.OutlineColor;
+                outlineSize.Value = OverlayStyle.Clamp(profile.OutlineWidth, 1, 6);
+                templateBox.Text = profile.DisplayText ?? "";
+                mode.SelectedIndex = OverlayStyle.Clamp((int)profile.DisplayMode, 0, 2);
+                alignment.SelectedIndex = OverlayStyle.Clamp((int)profile.TextAlignment, 0, 2);
+                width.Value = OverlayStyle.Clamp(profile.PanelWidth, 156, 640);
+                columns.Value = OverlayStyle.Clamp(profile.Columns, 1, 4);
+                spacing.Value = OverlayStyle.Clamp(profile.Spacing, 0, 24);
+                padding.Value = OverlayStyle.Clamp(profile.Padding, 4, 32);
+                decimals.Value = OverlayStyle.Clamp(profile.Decimals, 0, 2);
+                accentColor = profile.Accent; backgroundColor = profile.Background;
+                opacity.Value = OverlayStyle.Clamp(profile.BackgroundOpacity, 20, 100);
+            } finally { applyingPreset = false; }
+            preview();
         };
         Action endPicking = () => {
             picking = false;
@@ -614,8 +640,10 @@ sealed class FrameMeter : ApplicationContext
                 return;
             }
             committed = true;
-            if (!string.Equals(saved.ProcessName, options.ProcessName, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(saved.ProcessName, options.ProcessName, StringComparison.OrdinalIgnoreCase)) {
+                history.Clear();
                 capture.Start(options.ProcessName);
+            }
             window.Close();
         };
         cancel.Click += (sender, e) => window.Close();

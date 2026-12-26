@@ -26,6 +26,18 @@ GPU {gpu} · CPU {cpu}
 
 设置侧栏和托盘菜单都可以打开「关于」，查看当前版本。
 
+## 独立显示项与预设
+
+在「独立显示项」勾选按项绘制。可以添加、复制、移除和上下移动显示项，每项独立设置模板、文字／条形／仪表盘／趋势样式和颜色。该开关关闭时恢复原来的全局样式与模板。
+
+图形和阈值读取该项第一个数值占位符。帧率使用 FPS，比例使用百分数，容量使用 GiB。可选择达到或超过、等于或低于阈值提醒，并设置提醒色；无数据时保持普通状态。趋势保留最近 40 次采样，缺值会断开折线。
+
+「显示预设」可应用内置精简、游戏或仪表盘，也可将当前样式保存为命名预设。应用预设会保留游戏采集进程、刷新周期、目标 FPS 和浮窗位置。预设和显示项修改在预览中生效，只有点「保存并锁定」才写入配置。
+
 ## 构建
 
-用 Roslyn C# 编译器编译此目录的 .cs 文件，目标为 x64 Windows GUI 程序。通过 `-win32manifest` 嵌入 FrameMeter.manifest，通过 `-win32icon` 嵌入 FrameMeter.ico。从仓库根 package.json 读取版本，生成 AssemblyFileVersion 和 AssemblyInformationalVersion 编译属性。引用 .NET Framework 4.8 的 mscorlib、System、System.Core、System.Drawing、System.Windows.Forms、System.Xml 和 System.Management。交付 EXE 时附带 FrameMeterLite.exe.config、PresentMon.exe 和 PresentMon-LICENSE.txt。
+在 macOS 上可用下列脚本重复构建 x64 Windows GUI 包。依次传入本机 dotnet、Roslyn 的 csc.dll、.NET Framework 4.8 引用程序集目录，以及包含 PresentMon.exe 和许可证的目录。脚本会运行显示逻辑测试，再从根 package.json 取版本号，嵌入 manifest 和图标，输出 ZIP 到 out/。Windows 运行时使用系统 .NET Framework 4.8。
+
+```sh
+bash windows-lite/build.sh /path/to/dotnet /path/to/csc.dll /path/to/net48 /path/to/presentmon
+```
