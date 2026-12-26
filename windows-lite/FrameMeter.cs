@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -221,14 +222,26 @@ sealed class FrameMeter : ApplicationContext
     bool picking;
 
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
-        bool primary;
-        using (var mutex = new System.Threading.Mutex(true, @"Local\FrameMeterLite", out primary)) {
-            if (!primary) return;
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new FrameMeter());
+        bool restarting = args.Contains(DpiCompatibility.RestartArgument, StringComparer.Ordinal);
+        using (var mutex = new System.Threading.Mutex(false, @"Local\FrameMeterLite")) {
+            try {
+                if (!mutex.WaitOne(restarting ? 10000 : 0)) return;
+            } catch (System.Threading.AbandonedMutexException) {
+                // The previous process exited without releasing the mutex. This thread now owns it.
+            }
+            try {
+                string executable = Assembly.GetExecutingAssembly().Location;
+                if (!restarting && DpiCompatibility.ApplyOnFirstRun(executable) &&
+                    DpiCompatibility.TryRestart(executable)) return;
+
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Application.Run(new FrameMeter());
+            } finally {
+                mutex.ReleaseMutex();
+            }
         }
     }
 
@@ -395,7 +408,7 @@ sealed class FrameMeter : ApplicationContext
         indicators.Controls.AddRange(new Control[] { cpu, ram, fps, lowFps });
         var gpuIndicators = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         gpuIndicators.Controls.AddRange(new Control[] { gpuLoad, dedicated, shared });
-        var font = new TextBox { Text = saved.FontName, MaxLength = 80 };
+        var font = CreateFontPicker(saved.FontName);
         var size = new NumericUpDown { Minimum = 10, Maximum = 48, Value = Math.Min(48, Math.Max(10, saved.FontSize)) };
         int color = saved.Text;
         var selectColor = new Button { Text = "选择文字颜色", AutoSize = true };
@@ -469,7 +482,7 @@ sealed class FrameMeter : ApplicationContext
                 LowFps = lowFps.Checked, Gpu = gpuLoad.Checked, DedicatedGpuMemory = dedicated.Checked,
                 SharedGpuMemory = shared.Checked, RamCapacity = ramCapacity.Checked,
                 FpsPercent = percent.Checked, ProcessName = process.Text.Trim(),
-                FontName = string.IsNullOrWhiteSpace(font.Text) ? "Segoe UI" : font.Text.Trim(),
+                FontName = (string)font.SelectedItem,
                 CpuLabel = LabelText(labels[0].Text, "CPU"), FpsLabel = LabelText(labels[1].Text, "FPS"),
                 RamLabel = LabelText(labels[2].Text, "内存"), Target = (int)target.Value,
                 FontSize = (int)size.Value, Text = color,
@@ -509,7 +522,7 @@ sealed class FrameMeter : ApplicationContext
         foreach (var checkbox in new[] { textOnly, cpu, ram, fps, lowFps, gpuLoad, dedicated, shared, ramCapacity, percent })
             checkbox.CheckedChanged += (sender, e) => preview();
         foreach (var input in labels) input.TextChanged += (sender, e) => preview();
-        font.Validated += (sender, e) => preview();
+        font.SelectedIndexChanged += (sender, e) => preview();
         size.ValueChanged += (sender, e) => preview();
         target.ValueChanged += (sender, e) => preview();
         outline.CheckedChanged += (sender, e) => {
@@ -579,6 +592,26 @@ sealed class FrameMeter : ApplicationContext
     {
         value = value.Trim().TrimEnd(':', '：');
         return value.Length == 0 ? fallback : value;
+    }
+
+    static ComboBox CreateFontPicker(string savedName)
+    {
+        string selected = string.IsNullOrWhiteSpace(savedName) ? "Segoe UI" : savedName.Trim();
+        var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase) { selected };
+        using (var installed = new System.Drawing.Text.InstalledFontCollection()) {
+            foreach (FontFamily family in installed.Families) {
+                using (family) names.Add(family.Name);
+            }
+        }
+
+        var picker = new ComboBox {
+            AccessibleName = "浮窗字体",
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            MaxDropDownItems = 12
+        };
+        picker.Items.AddRange(names.ToArray());
+        picker.SelectedItem = selected;
+        return picker;
     }
 
     static void StyleButton(Button button, bool primary)

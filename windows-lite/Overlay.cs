@@ -10,6 +10,9 @@ sealed class Overlay : Form
     const int Layered = 0x00080000;
     const int Transparent = 0x00000020;
     const int NoActivate = 0x08000000;
+    static readonly FontStyle[] PreferredFontStyles = {
+        FontStyle.Bold, FontStyle.Regular, FontStyle.Italic, FontStyle.Bold | FontStyle.Italic
+    };
     Options style;
     bool editing, painted;
     string current = "";
@@ -77,10 +80,11 @@ sealed class Overlay : Form
         float em = Math.Min(48, Math.Max(10, style.FontSize)) * scale * 96f / 72f;
         float outline = style.TextOutline ? Math.Min(6, Math.Max(1, style.OutlineWidth)) * scale : 0;
         int padding = (int)Math.Ceiling(7 * scale + outline);
-        using (var font = new Font(style.FontName, style.FontSize, FontStyle.Bold))
+        FontStyle drawingStyle;
+        using (var family = ResolveFontFamily(style.FontName, out drawingStyle))
         using (var path = new GraphicsPath())
         using (var brush = new SolidBrush(Color.FromArgb(style.Text))) {
-            path.AddString(current, font.FontFamily, (int)FontStyle.Bold, em, PointF.Empty, StringFormat.GenericDefault);
+            path.AddString(current, family, (int)drawingStyle, em, PointF.Empty, StringFormat.GenericDefault);
             RectangleF bounds = path.GetBounds();
             int width = (int)Math.Ceiling(bounds.Width) + padding * 2;
             int height = (int)Math.Ceiling(bounds.Height) + padding * 2;
@@ -98,6 +102,26 @@ sealed class Overlay : Form
                 painted = LayeredBitmap.Apply(Handle, image);
             }
         }
+    }
+
+    static FontFamily ResolveFontFamily(string name, out FontStyle drawingStyle)
+    {
+        if (!string.IsNullOrWhiteSpace(name)) {
+            FontFamily family = null;
+            try {
+                family = new FontFamily(name);
+                foreach (FontStyle candidate in PreferredFontStyles) {
+                    if (!family.IsStyleAvailable(candidate)) continue;
+                    drawingStyle = candidate;
+                    return family;
+                }
+            } catch (ArgumentException) { }
+            if (family != null) family.Dispose();
+        }
+
+        var fallback = FontFamily.GenericSansSerif;
+        drawingStyle = fallback.IsStyleAvailable(FontStyle.Bold) ? FontStyle.Bold : FontStyle.Regular;
+        return fallback;
     }
 }
 
