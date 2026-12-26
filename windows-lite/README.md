@@ -4,6 +4,10 @@
 
 浮窗默认显示纯文字和黑色 2 像素描边。描边可关闭，也可修改颜色和 1 至 6 像素粗细。设置打开时可拖动并预览，保存后恢复鼠标穿透。支持配置 CPU、FPS、内存的显示开关和名称、字体、字号、文字颜色，以及 FPS 实际读数和目标百分比。轻量版的设置保存在 %LOCALAPPDATA%\FrameMeterLite\settings.xml。原有 Electron 版提供进度条、指标排序和更细的指标选项。
 
+在「监控指标」里可以独立开关 1% Low、GPU 占用、专用显存、共享显存和系统内存已用／总容量。1% Low 取最近 5 秒中最慢 1% 已显示帧的平均帧时间并换算为 FPS，至少需要 100 帧。GPU 显示最忙引擎的占用率，专用和共享显存分别显示所有适配器的已用 GiB。系统未提供相应计数器时显示横线。
+
+请将 FrameMeterLite.exe.config 保留在 EXE 旁边。该配置启用每显示器 DPI 感知，浮窗会为当前缩放比例重新绘制抗锯齿文字。
+
 ## 构建
 
-用 Roslyn C# 编译器编译 FrameMeter.cs，目标为 x64 Windows GUI 程序，引用 .NET Framework 4.8 的 mscorlib、System、System.Core、System.Drawing、System.Windows.Forms、System.Xml。交付 EXE 时附带原版 Windows 包中的 PresentMon.exe 和 PresentMon-LICENSE.txt。
+用 Roslyn C# 编译器编译此目录的 .cs 文件，目标为 x64 Windows GUI 程序，嵌入 FrameMeter.manifest，引用 .NET Framework 4.8 的 mscorlib、System、System.Core、System.Drawing、System.Windows.Forms、System.Xml 和 System.Management。交付 EXE 时附带 FrameMeterLite.exe.config、PresentMon.exe 和 PresentMon-LICENSE.txt。

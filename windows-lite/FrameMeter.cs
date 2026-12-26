@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -16,6 +15,7 @@ using System.Xml.Serialization;
 public sealed class Options
 {
     public bool TextOnly = true, Cpu = true, Ram = true, Fps = true, FpsPercent;
+    public bool LowFps, Gpu, DedicatedGpuMemory, SharedGpuMemory, RamCapacity;
     public string ProcessName = "", FontName = "Segoe UI";
     public string CpuLabel = "CPU", RamLabel = "内存", FpsLabel = "FPS";
     public int Target = 144, FontSize = 18, Text = Color.White.ToArgb();
@@ -38,107 +38,6 @@ static class Native
     [DllImport("user32.dll")] internal static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, IntPtr lparam);
     [DllImport("user32.dll")] internal static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] internal static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
-}
-
-sealed class OverlayLabel : Label
-{
-    bool outline;
-    bool transparent;
-    Color strokeColor;
-    int strokeWidth;
-
-    public void SetOutline(Options options, bool transparentBackground)
-    {
-        outline = options.TextOutline;
-        transparent = transparentBackground;
-        strokeColor = Color.FromArgb(options.OutlineColor);
-        strokeWidth = Math.Min(6, Math.Max(1, options.OutlineWidth));
-        Invalidate();
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        if (!outline || string.IsNullOrEmpty(Text)) {
-            base.OnPaint(e);
-            return;
-        }
-
-        // A color-keyed window needs hard outer edges to avoid tinting against its key.
-        e.Graphics.SmoothingMode = transparent ? SmoothingMode.None : SmoothingMode.AntiAlias;
-        float pixels = Font.SizeInPoints * e.Graphics.DpiY / 72f;
-        using (var path = new GraphicsPath())
-        using (var format = new StringFormat(StringFormat.GenericDefault))
-        using (var pen = new Pen(strokeColor, strokeWidth * 2f) { LineJoin = LineJoin.Round })
-        using (var fill = new SolidBrush(ForeColor)) {
-            format.FormatFlags |= StringFormatFlags.NoClip;
-            path.AddString(Text, Font.FontFamily, (int)Font.Style, pixels,
-                new PointF(Padding.Left - pixels / 6f, Padding.Top), format);
-            e.Graphics.DrawPath(pen, path);
-            e.Graphics.FillPath(fill, path);
-        }
-    }
-}
-
-sealed class Overlay : Form
-{
-    readonly OverlayLabel label = new OverlayLabel { AutoSize = true, Padding = new Padding(10) };
-    bool editing;
-    Color transparent = Color.FromArgb(255, 0, 255);
-
-    public Overlay()
-    {
-        FormBorderStyle = FormBorderStyle.None;
-        ShowInTaskbar = false;
-        TopMost = true;
-        StartPosition = FormStartPosition.Manual;
-        AutoSize = true;
-        AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        TransparencyKey = transparent;
-        Controls.Add(label);
-        label.MouseDown += (sender, e) => {
-            if (!editing || e.Button != MouseButtons.Left) return;
-            Native.ReleaseCapture();
-            Native.SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero);
-        };
-    }
-
-    protected override bool ShowWithoutActivation { get { return !editing; } }
-
-    protected override CreateParams CreateParams
-    {
-        get {
-            CreateParams parameters = base.CreateParams;
-            if (!editing) parameters.ExStyle |= 0x08000020; // WS_EX_NOACTIVATE | WS_EX_TRANSPARENT
-            return parameters;
-        }
-    }
-
-    public void Edit(bool enabled)
-    {
-        if (editing == enabled) return;
-        editing = enabled;
-        RecreateHandle();
-    }
-
-    public void Style(Options options)
-    {
-        Font oldFont = label.Font;
-        label.Font = new Font(options.FontName, options.FontSize, FontStyle.Bold);
-        if (oldFont != DefaultFont) oldFont.Dispose();
-        label.ForeColor = Color.FromArgb(options.Text);
-        transparent = new[] { Color.Magenta, Color.Lime, Color.Cyan }.First(candidate =>
-            candidate.ToArgb() != options.Text && candidate.ToArgb() != options.OutlineColor);
-        TransparencyKey = transparent;
-        bool transparentBackground = options.TextOnly && !editing;
-        BackColor = label.BackColor = transparentBackground ? transparent : Color.FromArgb(27, 31, 38);
-        label.SetOutline(options, transparentBackground);
-    }
-
-    public void Display(string value)
-    {
-        label.Text = editing ? "拖动浮窗\n" + value : value;
-        Visible = editing || value.Length > 0;
-    }
 }
 
 sealed class FrameCapture : IDisposable
@@ -238,16 +137,45 @@ sealed class FrameCapture : IDisposable
 
     public double? Read()
     {
+        double? unused;
+        return Read(false, out unused);
+    }
+
+    public double? Read(bool includeLow, out double? low)
+    {
+        low = null;
         lock (streams) {
-            long cutoff = clock.ElapsedMilliseconds - 1500;
+            long now = clock.ElapsedMilliseconds;
+            long cutoff = now - 5000;
             Queue<Tuple<long, double>> best = null;
+            int mostRecent = 0;
+            double recentSum = 0;
             foreach (string key in streams.Keys.ToArray()) {
                 var queue = streams[key];
                 while (queue.Count != 0 && queue.Peek().Item1 < cutoff) queue.Dequeue();
                 if (queue.Count == 0) streams.Remove(key);
-                else if (best == null || queue.Count > best.Count) best = queue;
+                else {
+                    int recent = 0;
+                    double duration = 0;
+                    foreach (var frame in queue) {
+                        if (now - frame.Item1 > 1500) continue;
+                        recent++;
+                        duration += frame.Item2;
+                    }
+                    if (recent > mostRecent) {
+                        best = queue;
+                        mostRecent = recent;
+                        recentSum = duration;
+                    }
+                }
             }
-            return best == null ? (double?)null : 1000 * best.Count / best.Sum(frame => frame.Item2);
+            if (best == null) return null;
+            if (includeLow && best.Count >= 100) {
+                double averageSlowest = best.Select(frame => frame.Item2).OrderByDescending(duration => duration)
+                    .Take((best.Count + 99) / 100).Average();
+                low = 1000 / averageSlowest;
+            }
+            return 1000 * mostRecent / recentSum;
         }
     }
 
@@ -282,6 +210,7 @@ sealed class FrameMeter : ApplicationContext
 {
     readonly Overlay overlay = new Overlay();
     readonly FrameCapture capture = new FrameCapture();
+    readonly GpuTelemetry gpu = new GpuTelemetry();
     readonly Timer timer = new Timer { Interval = 350 };
     readonly NotifyIcon tray;
     static readonly string ConfigPath = Path.Combine(
@@ -334,6 +263,11 @@ sealed class FrameMeter : ApplicationContext
         return value.HasValue ? value.Value.ToString("0") + unit : "—";
     }
 
+    static string MemoryAmount(ulong? bytes)
+    {
+        return bytes.HasValue ? (bytes.Value / 1073741824d).ToString("0.00") + " GiB" : "—";
+    }
+
     void Refresh()
     {
         var lines = new List<string>();
@@ -346,13 +280,26 @@ sealed class FrameMeter : ApplicationContext
             lastIdle = idle;
             lastTotal = total;
         }
-        if (options.Fps) {
-            double? fps = capture.Read();
-            lines.Add(options.FpsLabel + ": " + (options.FpsPercent ? Reading(fps * 100 / options.Target, "%") : Reading(fps, "")));
+        if (options.Fps || options.LowFps) {
+            double? low;
+            double? fps = capture.Read(options.LowFps, out low);
+            if (options.Fps) lines.Add(options.FpsLabel + ": " +
+                (options.FpsPercent ? Reading(fps * 100 / options.Target, "%") : Reading(fps, "")));
+            if (options.LowFps) lines.Add("1% Low: " + Reading(low, " FPS"));
         }
-        if (options.Ram) {
+        if (options.Ram || options.RamCapacity) {
             var info = new Native.MemoryStatus { Length = (uint)Marshal.SizeOf(typeof(Native.MemoryStatus)) };
-            if (Native.GlobalMemoryStatusEx(ref info)) lines.Add(options.RamLabel + ": " + info.Load + "%");
+            bool available = Native.GlobalMemoryStatusEx(ref info);
+            if (options.Ram) lines.Add(options.RamLabel + ": " + (available ? info.Load + "%" : "—"));
+            if (options.RamCapacity) lines.Add("内存容量: " + (available
+                ? MemoryAmount(info.Total - Math.Min(info.Total, info.Available)) + " / " + MemoryAmount(info.Total)
+                : "—"));
+        }
+        if (options.Gpu || options.DedicatedGpuMemory || options.SharedGpuMemory) {
+            var sample = gpu.Read();
+            if (options.Gpu) lines.Add("GPU: " + Reading(sample.Load, "%"));
+            if (options.DedicatedGpuMemory) lines.Add("显存: " + MemoryAmount(sample.Dedicated));
+            if (options.SharedGpuMemory) lines.Add("共享显存: " + MemoryAmount(sample.Shared));
         }
         if (!picking) overlay.Display(string.Join("\n", lines));
     }
@@ -439,8 +386,15 @@ sealed class FrameMeter : ApplicationContext
         var cpu = new CheckBox { Checked = saved.Cpu, Text = "CPU", AutoSize = true };
         var ram = new CheckBox { Checked = saved.Ram, Text = "内存", AutoSize = true };
         var fps = new CheckBox { Checked = saved.Fps, Text = "FPS", AutoSize = true };
+        var lowFps = new CheckBox { Checked = saved.LowFps, Text = "1% Low", AutoSize = true };
+        var gpuLoad = new CheckBox { Checked = saved.Gpu, Text = "GPU 占用", AutoSize = true };
+        var dedicated = new CheckBox { Checked = saved.DedicatedGpuMemory, Text = "专用显存", AutoSize = true };
+        var shared = new CheckBox { Checked = saved.SharedGpuMemory, Text = "共享显存", AutoSize = true };
+        var ramCapacity = new CheckBox { Checked = saved.RamCapacity, Text = "已用 / 总容量", AutoSize = true };
         var indicators = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
-        indicators.Controls.AddRange(new Control[] { cpu, ram, fps });
+        indicators.Controls.AddRange(new Control[] { cpu, ram, fps, lowFps });
+        var gpuIndicators = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+        gpuIndicators.Controls.AddRange(new Control[] { gpuLoad, dedicated, shared });
         var font = new TextBox { Text = saved.FontName, MaxLength = 80 };
         var size = new NumericUpDown { Minimum = 10, Maximum = 48, Value = Math.Min(48, Math.Max(10, saved.FontSize)) };
         int color = saved.Text;
@@ -498,6 +452,8 @@ sealed class FrameMeter : ApplicationContext
         row("描边颜色", selectOutline);
         fields = page("监控指标");
         row("显示指标", indicators);
+        row("系统内存", ramCapacity);
+        row("显卡与显存", gpuIndicators);
         row("指标名称", names);
         row("帧率单位", percent);
         row("目标 FPS", target);
@@ -510,6 +466,8 @@ sealed class FrameMeter : ApplicationContext
         Action preview = () => {
             options = new Options {
                 TextOnly = textOnly.Checked, Cpu = cpu.Checked, Ram = ram.Checked, Fps = fps.Checked,
+                LowFps = lowFps.Checked, Gpu = gpuLoad.Checked, DedicatedGpuMemory = dedicated.Checked,
+                SharedGpuMemory = shared.Checked, RamCapacity = ramCapacity.Checked,
                 FpsPercent = percent.Checked, ProcessName = process.Text.Trim(),
                 FontName = string.IsNullOrWhiteSpace(font.Text) ? "Segoe UI" : font.Text.Trim(),
                 CpuLabel = LabelText(labels[0].Text, "CPU"), FpsLabel = LabelText(labels[1].Text, "FPS"),
@@ -548,7 +506,8 @@ sealed class FrameMeter : ApplicationContext
             if (picking && !picker.Capture && !window.IsDisposed)
                 window.BeginInvoke((Action)(() => { if (picking && !picker.Capture) endPicking(); }));
         };
-        foreach (var checkbox in new[] { textOnly, cpu, ram, fps, percent }) checkbox.CheckedChanged += (sender, e) => preview();
+        foreach (var checkbox in new[] { textOnly, cpu, ram, fps, lowFps, gpuLoad, dedicated, shared, ramCapacity, percent })
+            checkbox.CheckedChanged += (sender, e) => preview();
         foreach (var input in labels) input.TextChanged += (sender, e) => preview();
         font.Validated += (sender, e) => preview();
         size.ValueChanged += (sender, e) => preview();
