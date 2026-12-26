@@ -96,13 +96,16 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
     }
 
     private func configureMetrics() {
-        let requested = Template.referenced(preferences.template)
+        let requested = Template.referenced(by: preferences)
         needOptionalMetrics = preferences.metrics.contains(.disk) || preferences.metrics.contains(.battery) ||
             !requested.isDisjoint(with: ["disk", "battery"])
         needNetwork = preferences.metrics.contains(.download) || preferences.metrics.contains(.upload) ||
             !requested.isDisjoint(with: ["down", "up"])
         let length = TrendHistory.capacity(preferences.historyLength ?? 30)
-        if preferences.showHistory != true { history = nil }
+        let showHistory = preferences.useDisplayItems == true
+            ? preferences.displayItems?.contains(where: { $0.style == .trend }) == true
+            : preferences.showHistory == true
+        if !showHistory { history = nil }
         else if history?.length != length { history = TrendHistory(length: length) }
     }
 
@@ -276,7 +279,7 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
             let valid = initial.memoryTotal != nil && sample.cpu != nil && size > 0 &&
                 self.panel?.ignoresMouseEvents == true && self.statusItem?.menu?.items.count == 5 && metrics.count == 3 &&
                 self.renderSmokeStyles(metrics, initial: initial, second: sample)
-            if valid { print("GUI smoke: menu/settings constructed; all three styles and trends rendered offscreen; click-through configured; live CPU/RAM sampled.") }
+            if valid { print("GUI smoke: menu/settings constructed; legacy and mixed styles rendered offscreen; click-through configured; live CPU/RAM sampled.") }
             else { FileHandle.standardError.write(Data("GUI smoke failed.\n".utf8)) }
             exit(valid ? 0 : 1)
         }
@@ -297,6 +300,19 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
             preview.cacheDisplay(in: preview.bounds, to: image)
             if image.pixelsWide <= 0 || image.pixelsHigh <= 0 { return false }
         }
+        var mixed = Preferences()
+        mixed.useDisplayItems = true
+        mixed.columns = 2
+        mixed.displayItems = zip(ItemStyle.allCases, ["{cpu}", "{ram}", "{battery}", "{down}"]).map {
+            DisplayItem(template: $0.1, style: $0.0, color: "#CCFFAA", rule: .atLeast, threshold: 0)
+        }
+        let mixedRows = Template.rows(mixed, sample: Sample(cpu: 0.5, memoryUsed: 4, memoryTotal: 8,
+                                                          battery: 0.8, download: 1024))
+        preview.show(mixed, rows: mixedRows, trends: trends)
+        preview.frame = NSRect(origin: .zero, size: preview.desiredSize)
+        guard let image = preview.bitmapImageRepForCachingDisplay(in: preview.bounds) else { return false }
+        preview.cacheDisplay(in: preview.bounds, to: image)
+        guard image.pixelsWide > 0, image.pixelsHigh > 0 else { return false }
         return true
     }
 }

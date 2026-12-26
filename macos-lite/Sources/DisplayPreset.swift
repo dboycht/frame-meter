@@ -9,6 +9,8 @@ struct UserPreset: Codable, Equatable {
     private let transparent: Bool
     private let showHistory: Bool?
     private let historyLength: Int?
+    private let useDisplayItems: Bool?
+    private let displayItems: [DisplayItem]?
 
     init(name: String, settings: Preferences) {
         self.name = name
@@ -27,6 +29,8 @@ struct UserPreset: Codable, Equatable {
         transparent = settings.transparent
         showHistory = settings.showHistory
         historyLength = settings.historyLength
+        useDisplayItems = settings.useDisplayItems
+        displayItems = settings.displayItems
     }
 
     func apply(to settings: Preferences) -> Preferences {
@@ -46,6 +50,8 @@ struct UserPreset: Codable, Equatable {
         value.transparent = transparent
         value.showHistory = showHistory
         value.historyLength = historyLength
+        value.useDisplayItems = useDisplayItems
+        value.displayItems = displayItems
         return value.normalized()
     }
 

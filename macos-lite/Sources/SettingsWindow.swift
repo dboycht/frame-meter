@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 private final class ScrollDocument: NSView {
     override var isFlipped: Bool { true }
@@ -23,6 +24,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
     private let history = NSButton(checkboxWithTitle: "显示微型趋势线", target: nil, action: nil)
     private let historyLength = NSSlider(value: 30, minValue: 10, maxValue: 120, target: nil, action: nil)
     private let presets = NSPopUpButton()
+    private let itemEditor = DisplayItemEditor()
     private let presetStatus = NSTextField(wrappingLabelWithString: "选中预设并应用，可在保存前继续修改。")
     private let columns = NSPopUpButton()
     private let transparent = NSButton(checkboxWithTitle: "透明底板", target: nil, action: nil)
@@ -55,12 +57,16 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
         let tabs = NSTabView()
         let appearance = NSStackView()
         let editor = NSStackView()
+        let items = NSStackView()
         let metrics = NSStackView()
         let presetPage = NSStackView()
         addPage("外观", appearance, to: tabs)
         addPage("显示模板", editor, to: tabs)
+        addPage("独立显示项", items, to: tabs)
         addPage("监控指标", metrics, to: tabs)
         addPage("显示预设", presetPage, to: tabs)
+        itemEditor.attach(to: items)
+        itemEditor.onChange = { [weak self] in self?.update() }
 
         style.addItems(withTitles: OverlayMode.allCases.map(\.title))
         style.selectItem(at: OverlayMode.allCases.firstIndex(of: draft.mode) ?? 0)
@@ -130,6 +136,9 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
             button("应用", #selector(applyPreset)), button("存为新预设…", #selector(savePreset)),
             button("移除自定义预设", #selector(removePreset))
         ]))
+        presetPage.addArrangedSubview(NSStackView(views: [
+            button("导入 JSON…", #selector(importPreset)), button("导出当前…", #selector(exportPreset))
+        ]))
         presetStatus.textColor = .secondaryLabelColor
         presetPage.addArrangedSubview(presetStatus)
         presetStatus.widthAnchor.constraint(lessThanOrEqualTo: presetPage.widthAnchor).isActive = true
@@ -187,6 +196,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
     }
 
     private func loadControls() {
+        itemEditor.restore(draft)
         style.selectItem(at: OverlayMode.allCases.firstIndex(of: draft.mode) ?? 0)
         family.removeAllItems()
         family.addItem(withTitle: "系统字体")
@@ -215,6 +225,46 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
     private func reloadPresets() {
         presets.removeAllItems()
         presets.addItems(withTitles: availablePresets.map(\.name))
+    }
+
+    @objc private func importPreset() {
+        guard let window else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.canChooseDirectories = false
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url, let self else { return }
+            do {
+                let imported = try PresetExchange.readFile(url, base: self.draft)
+                self.draft = imported.preferences
+                self.loadControls()
+                self.update()
+                let unknown = Template.referenced(by: self.draft).subtracting(Template.tokens)
+                    .union(imported.unknownMetrics).sorted()
+                let detail = unknown.isEmpty ? "" : "。不可用指标 " + unknown.prefix(4).joined(separator: "、")
+                self.presetStatus.stringValue = "已预览「\(imported.name)」，保存后应用" + detail
+            } catch {
+                self.presetStatus.stringValue = error.localizedDescription
+            }
+        }
+    }
+
+    @objc private func exportPreset() {
+        guard let window else { return }
+        update()
+        let snapshot = draft
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "Frame Meter Display.json"
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url, let self else { return }
+            do {
+                try PresetExchange.encode(snapshot, name: "Frame Meter Display").write(to: url, options: .atomic)
+                self.presetStatus.stringValue = "已导出当前显示草稿。"
+            } catch {
+                self.presetStatus.stringValue = error.localizedDescription
+            }
+        }
     }
 
     @objc private func applyPreset() {
@@ -327,6 +377,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
     }
 
     @objc private func update() {
+        draft.useDisplayItems = itemEditor.isEnabled
+        draft.displayItems = itemEditor.displayItems
         draft.mode = OverlayMode.allCases[max(0, style.indexOfSelectedItem)]
         draft.fontFamily = family.indexOfSelectedItem <= 0 ? "" : families[family.indexOfSelectedItem - 1]
         draft.fontSize = fontPointSize.integerValue
@@ -347,8 +399,9 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
         templateStatus.stringValue = draft.template != template.string ? "预览最多取 10 行、900 个字符。"
             : unknown.isEmpty ? "双花括号可输入原样花括号，例 {{cpu}}。"
             : "原样保留未识别占位符 " + unknown.prefix(4).joined(separator: "、")
-        columns.isEnabled = draft.mode == .dashboard
-        historyLength.isEnabled = draft.showHistory == true
+        style.isEnabled = !itemEditor.isEnabled
+        columns.isEnabled = itemEditor.isEnabled || draft.mode == .dashboard
+        historyLength.isEnabled = itemEditor.isEnabled || draft.showHistory == true
         sliderLabels.forEach { $0.1.stringValue = "\($0.0.integerValue)\($0.2)" }
         onPreview?(draft.normalized())
     }

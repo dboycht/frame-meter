@@ -52,6 +52,8 @@ struct Preferences: Codable, Equatable {
     var showHistory: Bool?
     var historyLength: Int?
     var presets: [UserPreset]?
+    var useDisplayItems: Bool?
+    var displayItems: [DisplayItem]?
 
     func normalized() -> Self {
         var value = self
@@ -66,6 +68,7 @@ struct Preferences: Codable, Equatable {
         value.refreshMilliseconds = min(3000, max(500, refreshMilliseconds))
         value.historyLength = TrendHistory.capacity(historyLength ?? 30)
         if let presets { value.presets = Array(presets.prefix(30)) }
+        value.displayItems = displayItems.map { $0.prefix(DisplayItem.maxItems).map { $0.normalized() } }
         if let point = position, !point.x.isFinite || !point.y.isFinite { value.position = nil }
         let defaults = Self()
         if !Self.isColor(value.textColor) { value.textColor = defaults.textColor }
@@ -74,8 +77,9 @@ struct Preferences: Codable, Equatable {
         return value
     }
 
-    private static func isColor(_ input: String) -> Bool {
-        input.count == 7 && input.first == "#" && UInt32(input.dropFirst(), radix: 16) != nil
+    static func isColor(_ input: String) -> Bool {
+        input.utf8.count == 7 && input.first == "#" &&
+            input.utf8.dropFirst().allSatisfy { (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }
     }
 }
 
@@ -108,8 +112,12 @@ struct DisplayRow: Equatable {
     var value: String
     var fraction: Double?
     var trend: TrendMetric? = nil
+    var raw: Double? = nil
+    var style: ItemStyle? = nil
+    var color: String? = nil
+    var alert = false
 
-    var text: String { label.isEmpty ? value : "\(label)  \(value)" }
+    var text: String { (alert ? "▲ " : "") + (label.isEmpty ? value : "\(label)  \(value)") }
 }
 
 struct Sample: Equatable {
@@ -155,10 +163,17 @@ struct Template {
         })
     }
 
+    static func referenced(by preferences: Preferences) -> Set<String> {
+        if preferences.useDisplayItems == true {
+            return (preferences.displayItems ?? []).reduce(into: Set<String>()) { $0.formUnion(referenced($1.template)) }
+        }
+        return referenced(preferences.template)
+    }
+
     static func rows(_ preferences: Preferences, sample: Sample) -> [DisplayRow] {
         let capacity = pair(sample.memoryUsed, sample.memoryTotal)
         let disk = pair(sample.diskUsed, sample.diskTotal)
-        let known = [
+        var known = [
             "cpu": DisplayRow(label: "CPU", value: percent(sample.cpu), fraction: sample.cpu, trend: .cpu),
             "ram": DisplayRow(label: "内存", value: percent(sample.memoryFraction), fraction: sample.memoryFraction, trend: .ram),
             "ram_used": DisplayRow(label: "内存已用", value: amount(sample.memoryUsed), fraction: sample.memoryFraction, trend: .ram),
@@ -169,6 +184,24 @@ struct Template {
             "down": DisplayRow(label: "网络下行", value: rate(sample.download), fraction: nil, trend: .download),
             "up": DisplayRow(label: "网络上行", value: rate(sample.upload), fraction: nil, trend: .upload)
         ]
+        known["cpu"]?.raw = sample.cpu.map { $0 * 100 }
+        known["ram"]?.raw = sample.memoryFraction.map { $0 * 100 }
+        known["ram_used"]?.raw = gibibytes(sample.memoryUsed)
+        known["ram_total"]?.raw = gibibytes(sample.memoryTotal)
+        known["ram_capacity"]?.raw = gibibytes(sample.memoryUsed)
+        known["battery"]?.raw = sample.battery.map { $0 * 100 }
+        known["disk"]?.raw = gibibytes(sample.diskUsed)
+        known["down"]?.raw = sample.download
+        known["up"]?.raw = sample.upload
+        if preferences.useDisplayItems == true {
+            return (preferences.displayItems ?? []).prefix(DisplayItem.maxItems).map { item in
+                let (text, reference) = expand(item.template, values: known, firstNumeric: true)
+                let triggered = item.alerts(for: reference?.raw)
+                return DisplayRow(label: "", value: text, fraction: reference?.fraction, trend: reference?.trend,
+                    raw: reference?.raw, style: item.style,
+                    color: triggered ? item.alertColor ?? "#FF7562" : item.color, alert: triggered)
+            }
+        }
         let source = limit(preferences.template)
         if source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return preferences.metrics.compactMap { metric in
@@ -181,26 +214,33 @@ struct Template {
             }
         }
         return source.components(separatedBy: "\n").map { line in
-            let text = line as NSString
-            var offset = 0, output = ""
-            var representative: DisplayRow?
-            for match in pattern.matches(in: line, range: NSRange(location: 0, length: text.length)) {
-                output += text.substring(with: NSRange(location: offset, length: match.range.location - offset))
-                defer { offset = NSMaxRange(match.range) }
-                let token = match.range(at: 1)
-                if token.location == NSNotFound {
-                    output += String(text.substring(with: match.range).prefix(1))
-                } else if let value = known[text.substring(with: token).lowercased()] {
-                    output += value.value
-                    if representative == nil && value.trend != nil { representative = value }
-                } else {
-                    output += text.substring(with: match.range)
-                }
-            }
-            output += text.substring(from: offset)
-            return DisplayRow(label: "", value: output, fraction: representative?.fraction, trend: representative?.trend)
+            let (text, reference) = expand(line, values: known, firstNumeric: false)
+            return DisplayRow(label: "", value: text, fraction: reference?.fraction, trend: reference?.trend)
         }
     }
+
+    private static func expand(_ line: String, values: [String: DisplayRow], firstNumeric: Bool) -> (String, DisplayRow?) {
+        let text = line as NSString
+        var offset = 0, output = ""
+        var representative: DisplayRow?
+        for match in pattern.matches(in: line, range: NSRange(location: 0, length: text.length)) {
+            output += text.substring(with: NSRange(location: offset, length: match.range.location - offset))
+            defer { offset = NSMaxRange(match.range) }
+            let token = match.range(at: 1)
+            if token.location == NSNotFound {
+                output += String(text.substring(with: match.range).prefix(1))
+            } else if let value = values[text.substring(with: token).lowercased()] {
+                output += value.value
+                if representative == nil && (firstNumeric || value.trend != nil) { representative = value }
+            } else {
+                output += text.substring(with: match.range)
+            }
+        }
+        output += text.substring(from: offset)
+        return (output, representative)
+    }
+
+    private static func gibibytes(_ bytes: UInt64?) -> Double? { bytes.map { Double($0) / 1_073_741_824 } }
 
     private static func amount(_ bytes: UInt64?) -> String {
         bytes.map { String(format: "%.2f GiB", Double($0) / 1_073_741_824) } ?? "—"

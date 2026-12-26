@@ -45,6 +45,8 @@ enum NativeTests {
         for key in ["presets", "showHistory", "historyLength"] { legacy.removeValue(forKey: key) }
         let decodedLegacy = try JSONDecoder().decode(Preferences.self, from: JSONSerialization.data(withJSONObject: legacy))
         precondition(decodedLegacy.presets == nil && decodedLegacy.historyLength == nil && decodedLegacy.position == restored.position)
+        precondition(decodedLegacy.useDisplayItems == nil && decodedLegacy.displayItems == nil)
+        try testDisplayExchange(restored, store: store, sample: sample)
         let invalid = Data("invalid preferences".utf8)
         try invalid.write(to: store.url)
         precondition(store.load() == Preferences())
@@ -70,6 +72,67 @@ enum NativeTests {
             precondition(down >= 0 && up >= 0)
             print(String(format: "Live interface sample: down %.0f B/s, up %.0f B/s.", down, up))
         } else { print("Live interface sample unavailable.") }
+    }
+
+    static func testDisplayExchange(_ saved: Preferences, store: PreferencesStore, sample: Sample) throws {
+        var source = Preferences()
+        source.useDisplayItems = true
+        source.displayItems = [
+            DisplayItem(template: "{cpu} / {ram}", style: .gauge, color: "#112233",
+                        alertColor: "#FF00FF", rule: .atLeast, threshold: 44),
+            DisplayItem(template: "{ram_used}", style: .bars, rule: .atMost, threshold: 4),
+            DisplayItem(template: "{battery} · {cpu}", style: .trend, rule: .atMost, threshold: 100),
+            DisplayItem(template: "{fps}", style: .text)
+        ]
+        let rows = Template.rows(source, sample: sample)
+        precondition(rows.map(\.style) == [.gauge, .bars, .trend, .text])
+        precondition(rows.map(\.alert) == [true, true, false, false])
+        precondition(rows[0].text == "▲ 44% / 50%" && rows[0].color == "#FF00FF")
+        precondition(rows[2].raw == nil && rows[3].text == "{fps}")
+
+        let portable = try PresetExchange.encode(source, name: "Mixed")
+        let imported = try PresetExchange.decode(portable, base: saved)
+        let staged = imported.preferences
+        precondition(imported.name == "Mixed" && staged.displayItems == source.displayItems)
+        precondition(staged.position == saved.position && staged.presets == saved.presets)
+        precondition(staged.refreshMilliseconds == saved.refreshMilliseconds)
+        precondition(store.load() == saved)
+        try store.save(staged)
+        precondition(store.load() == staged)
+        try store.save(saved)
+        let roundTrip = try PresetExchange.encode(staged, name: "Mixed")
+        precondition(roundTrip == portable)
+
+        let root = try JSONSerialization.jsonObject(with: portable) as! [String: Any]
+        var display = root["display"] as! [String: Any]
+        precondition(display["position"] == nil && display["refreshMilliseconds"] == nil && display["presets"] == nil)
+        var mutated = root
+        display["metrics"] = ["cpu", "fps"]
+        mutated["display"] = display
+        let fallback = try PresetExchange.decode(JSONSerialization.data(withJSONObject: mutated), base: saved)
+        precondition(fallback.unknownMetrics == ["fps"] && fallback.preferences.metrics == [.cpu])
+        precondition(fallback.preferences.displayItems?.last?.template == "{fps}")
+
+        display["processName"] = "private"
+        mutated["display"] = display
+        let privateField = try JSONSerialization.data(withJSONObject: mutated)
+        display.removeValue(forKey: "processName")
+        var items = display["displayItems"] as! [[String: Any]]
+        items[0]["color"] = "#12ZZ33"
+        items[0]["threshold"] = -1
+        display["displayItems"] = items
+        mutated["display"] = display
+        let invalidItem = try JSONSerialization.data(withJSONObject: mutated)
+        mutated = root
+        mutated["version"] = 2
+        let newVersion = try JSONSerialization.data(withJSONObject: mutated)
+        for invalid in [privateField, invalidItem, newVersion, Data(count: PresetExchange.maxBytes + 1)] {
+            do {
+                _ = try PresetExchange.decode(invalid, base: saved)
+                preconditionFailure("Invalid preset was accepted")
+            } catch is PresetExchange.Rejection {}
+        }
+        print("Display preset tests passed: legacy migration, mixed items, thresholds, staging, persistence, and JSON validation.")
     }
 
     static func testNetworkAndHistory() {

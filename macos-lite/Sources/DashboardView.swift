@@ -23,7 +23,8 @@ private struct DashboardLayout {
     let font: NSFont
     let columns: Int
     let cellWidth: CGFloat
-    let cellHeight: CGFloat
+    let rowHeights: [CGFloat]
+    let textHeight: CGFloat
     let spacing: CGFloat
     let trendHeight: CGFloat
     let padding: CGFloat = 10
@@ -40,32 +41,54 @@ private struct DashboardLayout {
         spacing = CGFloat(preferences.spacing)
         trendHeight = preferences.showHistory == true && displayRows.contains(where: { $0.trend != nil }) ? 19 : 0
         let rowLength = editing ? rows.count + 1 : rows.count
-        let columnCount = preferences.mode == .dashboard ? max(1, min(preferences.columns, rowLength)) : 1
+        let independent = preferences.useDisplayItems == true
+        let columnCount = independent || preferences.mode == .dashboard ? max(1, min(preferences.columns, rowLength)) : 1
         columns = columnCount
         let width = CGFloat(preferences.width)
-        let textHeight = ceil(font.ascender - font.descender + 3)
-        switch preferences.mode {
-        case .text:
+        let lineHeight = ceil(font.ascender - font.descender + 3)
+        textHeight = lineHeight
+        if independent || preferences.mode == .dashboard {
+            cellWidth = max(45, (width - spacing * CGFloat(columnCount - 1)) / CGFloat(columnCount))
+        } else if preferences.mode == .text {
             let widthUsed = displayRows.map { ($0.text as NSString).size(withAttributes: [.font: face]).width }.max() ?? 0
             cellWidth = min(width, max(1, ceil(widthUsed)))
-            cellHeight = textHeight + trendHeight
-        case .bars:
+        } else {
             cellWidth = width
-            cellHeight = textHeight + 24 + trendHeight
-        case .dashboard:
-            cellWidth = max(62, (width - spacing * CGFloat(columnCount - 1)) / CGFloat(columnCount))
-            cellHeight = textHeight + 48 + trendHeight
         }
         let rowCount = max(1, (rowLength + columnCount - 1) / columnCount)
+        let historySpace = trendHeight
+        let heights = (0..<rowCount).map { index in
+            displayRows.dropFirst(index * columnCount).prefix(columnCount).map { row in
+                let style = Self.style(for: row, preferences: preferences)
+                return Self.height(for: style, text: lineHeight) + (independent ? 0 : historySpace)
+            }.max() ?? lineHeight
+        }
+        rowHeights = heights
         size = NSSize(width: padding * 2 + cellWidth * CGFloat(columnCount) + spacing * CGFloat(columnCount - 1),
-                      height: padding * 2 + cellHeight * CGFloat(rowCount) + spacing * CGFloat(rowCount - 1))
+                      height: padding * 2 + heights.reduce(0, +) + spacing * CGFloat(rowCount - 1))
+    }
+
+    private static func style(for row: DisplayRow, preferences: Preferences) -> ItemStyle {
+        if preferences.useDisplayItems == true { return row.style ?? .text }
+        switch preferences.mode {
+        case .text: return .text
+        case .bars: return .bars
+        case .dashboard: return .gauge
+        }
+    }
+
+    private static func height(for style: ItemStyle, text: CGFloat) -> CGFloat {
+        switch style {
+        case .text: return text
+        case .bars: return text + 24
+        case .gauge: return text + 48
+        case .trend: return text + 29
+        }
     }
 
     func draw(showBackground: Bool, history: TrendHistory?) {
         guard !rows.isEmpty else { return }
         let base = NSColor(hex: preferences.backgroundColor)
-        let ink = NSColor(hex: preferences.textColor)
-        let accent = NSColor(hex: preferences.accentColor)
         let alpha = CGFloat(preferences.opacity) / 100
         if showBackground {
             rounded(NSRect(origin: .zero, size: size), radius: 14, color: base.withAlphaComponent(alpha))
@@ -73,18 +96,27 @@ private struct DashboardLayout {
 
         for (index, row) in rows.enumerated() {
             let x = padding + CGFloat(index % columns) * (cellWidth + spacing)
-            let y = padding + CGFloat(index / columns) * (cellHeight + spacing)
+            let line = index / columns
+            let y = padding + rowHeights.prefix(line).reduce(0, +) + CGFloat(line) * spacing
+            let style = Self.style(for: row, preferences: preferences)
+            let independent = preferences.useDisplayItems == true
+            let historySpace: CGFloat = independent ? (style == .trend ? 23 : 0) : trendHeight
+            let cellHeight = independent ? Self.height(for: style, text: textHeight) : rowHeights[line]
+            let ink = NSColor(hex: row.color ?? preferences.textColor)
+            let accent = NSColor(hex: row.color ?? preferences.accentColor)
             let rect = NSRect(x: x, y: y, width: cellWidth, height: cellHeight)
-            if preferences.mode != .text {
+            if style != .text {
                 rounded(rect, radius: 9, color: base.blended(withFraction: 0.17, of: .white)?
                     .withAlphaComponent(alpha) ?? base.withAlphaComponent(alpha))
             }
 
-            let main = NSRect(x: x, y: y, width: rect.width, height: rect.height - trendHeight)
+            let main = NSRect(x: x, y: y, width: rect.width, height: rect.height - historySpace)
             let textRect: NSRect
-            switch preferences.mode {
+            switch style {
             case .text:
                 textRect = main
+            case .trend:
+                textRect = main.insetBy(dx: 7, dy: 0).offsetBy(dx: 0, dy: 3)
             case .bars:
                 textRect = NSRect(x: x + 9, y: y + 7, width: main.width - 18, height: main.height - 22)
                 if let fraction = row.fraction {
@@ -92,7 +124,7 @@ private struct DashboardLayout {
                     rounded(track, radius: 2, color: accent.withAlphaComponent(0.24))
                     rounded(NSRect(x: track.minX, y: track.minY, width: track.width * fraction, height: 4), radius: 2, color: accent)
                 }
-            case .dashboard:
+            case .gauge:
                 textRect = NSRect(x: x + 6, y: main.midY + 6, width: main.width - 12, height: main.height / 2 - 10)
                 if let fraction = row.fraction {
                     let center = NSPoint(x: main.midX, y: main.midY + 4)
@@ -104,7 +136,7 @@ private struct DashboardLayout {
 
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byTruncatingTail
-            paragraph.alignment = preferences.mode == .dashboard ? .center : .left
+            paragraph.alignment = style == .gauge ? .center : .left
             let shadow = NSShadow()
             shadow.shadowOffset = NSSize(width: 0, height: -1)
             shadow.shadowBlurRadius = 3
@@ -114,8 +146,8 @@ private struct DashboardLayout {
             ]
             (row.text as NSString).draw(with: textRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
                                         attributes: attributes)
-            if trendHeight > 0, let metric = row.trend, let series = history?.series(for: metric) {
-                let graph = NSRect(x: x + 7, y: main.maxY + 2, width: rect.width - 14, height: trendHeight - 7)
+            if historySpace > 0, let metric = row.trend, let series = history?.series(for: metric) {
+                let graph = NSRect(x: x + 7, y: main.maxY + 2, width: rect.width - 14, height: historySpace - 7)
                 drawTrend(series, in: graph, color: accent, scaled: metric.isRate)
             }
         }
