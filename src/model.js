@@ -18,6 +18,9 @@ const defaults = {
   refresh: 500,
   showUnits: true,
   showBars: true,
+  textOnly: false,
+  fpsPercent: false,
+  fpsTarget: 144,
   precision: 0,
   order: ['fps', 'cpu', 'memory'],
   process: '',
@@ -52,6 +55,7 @@ function normalize(data = {}) {
   for (const [key, min, max] of [
     ['fontSize', 10, 36], ['fontWeight', 300, 800], ['width', 200, 480],
     ['opacity', 25, 100], ['refresh', 250, 3000], ['precision', 0, 2],
+    ['fpsTarget', 1, 9999],
   ]) {
     config[key] = number(data[key], defaults[key], min, max);
   }
@@ -59,7 +63,7 @@ function normalize(data = {}) {
   config.font = string(data.font, defaults.font, 90) || defaults.font;
   config.process = string(data.process, '', 160);
   config.presentMon = string(data.presentMon, '', 4096);
-  for (const key of ['showUnits', 'showBars']) {
+  for (const key of ['showUnits', 'showBars', 'textOnly', 'fpsPercent']) {
     if (typeof data[key] === 'boolean') config[key] = data[key];
   }
   const position = data.position;

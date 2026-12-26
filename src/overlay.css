@@ -26,3 +26,14 @@ header i { flex: 0 0 7px; height: 7px; border-radius: 50%; background: var(--acc
 .track { border-radius: 4px; height: 3px; margin-top: 5px; background: #d8f0ef24; overflow: hidden; }
 .track div { height: 100%; background: var(--accent); transition: width .15s ease; }
 [data-alarm] .track div { background: var(--alert); }
+.text-only #panel, body.text-only.editing #panel {
+  border: 0;
+  background: transparent;
+  padding: 4px;
+  text-shadow: 0 1px 3px #000b;
+}
+.text-only #rows:not(:empty) { margin: 0; }
+.text-only .metric + .metric { margin-top: .22em; }
+.text-only .line { justify-content: flex-start; gap: .35em; }
+.text-only .label, .text-only small { font-size: 1em; }
+.text-only .reading small { margin: 0; font-weight: var(--weight); color: inherit; }

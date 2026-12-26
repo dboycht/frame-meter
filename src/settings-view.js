@@ -28,7 +28,12 @@ function renderPreview() {
     output.value = config[output.dataset.for];
   }
   preview.style.width = config.width + 'px';
-  preview.contentWindow.postMessage({ config, readings: latest, editing: false }, '*');
+  document.querySelector('.canvas').classList.toggle('text-only', config.textOnly);
+  for (const name of ['title', 'opacity', 'background', 'showBars', 'accentColor']) {
+    form.elements.namedItem(name).disabled = config.textOnly;
+  }
+  const target = Math.max(1, Math.min(9999, Math.round(config.fpsTarget || 144)));
+  preview.contentWindow.postMessage({ config: { ...config, fpsTarget: target }, readings: latest, editing: false }, '*');
 }
 
 preview.addEventListener('load', renderPreview);

@@ -242,6 +242,27 @@ if (!smoke && !app.requestSingleInstanceLock()) {
     if (!previewReady || fields < 20 || overlay.getBounds().width !== 360 || !tray.getBounds() || !Number.isFinite(telemetry.memory)) {
       throw new Error('Smoke test did not find the expected settings and overlay.');
     }
+    await settings.webContents.executeJavaScript(`
+      document.querySelector('[name=textOnly]').click();
+      document.querySelector('[data-page=metrics-page]').click();
+      document.querySelector('[name=fpsPercent]').click();
+      const fps = document.querySelector('[data-metric=fps] [data-field=manual]');
+      fps.value = 72;
+      fps.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('[data-page=appearance-page]').click();
+    `);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const textReady = await overlay.webContents.executeJavaScript(`
+      document.querySelector('#header').hidden &&
+      getComputedStyle(document.querySelector('#panel')).backgroundColor === 'rgba(0, 0, 0, 0)' &&
+      document.querySelector('.metric').textContent.replace(/\\s/g, '').includes('FPS:50%') &&
+      [...document.querySelectorAll('.track')].every(track => track.hidden)
+    `);
+    if (!textReady) throw new Error('Text-only FPS preview failed.');
+    if (screenshot) {
+      const image = await settings.webContents.capturePage();
+      fs.writeFileSync(screenshot.replace(/\.png$/, '-text.png'), image.toPNG());
+    }
     await new Promise((resolve) => {
       settings.once('closed', resolve);
       settings.close();

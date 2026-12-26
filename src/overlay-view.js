@@ -4,7 +4,6 @@ const header = document.querySelector('#header');
 const drag = document.querySelector('#drag');
 const rows = document.querySelector('#rows');
 const template = document.querySelector('#row');
-const scales = { fps: 144, cpu: 100, memory: 100 };
 let config;
 let readings = {};
 const displayed = new Map();
@@ -17,20 +16,26 @@ function updateReadings() {
     const alarm = value != null && item.threshold > 0 &&
       (id === 'fps' ? value < item.threshold : value >= item.threshold);
     row.toggleAttribute('data-alarm', alarm);
-    row.querySelector('b').textContent = value == null ? '—' : value.toFixed(config.precision);
+    const percent = id === 'fps' && config.fpsPercent;
+    const scale = id === 'fps' ? config.fpsTarget : 100;
+    const reading = percent ? 100 * value / scale : value;
+    const unit = percent ? '%' : item.unit;
+    const redundant = config.textOnly && id === 'fps' && unit === 'FPS';
+    row.querySelector('b').textContent = value == null ? '—' : reading.toFixed(config.precision);
     row.querySelector('small').textContent = [
-      config.showUnits && value != null ? item.unit : '', manual ? '手动' : '',
+      config.showUnits && value != null && !redundant ? unit : '', manual ? '手动' : '',
     ].filter(Boolean).join(' ');
-    row.querySelector('.track div').style.width = Math.min(100, 100 * (value ?? 0) / scales[id]) + '%';
+    row.querySelector('.track div').style.width = Math.min(100, 100 * (value ?? 0) / scale) + '%';
   }
 }
 
 function present(state) {
   config = state.config;
   document.body.classList.toggle('editing', state.editing);
+  document.body.classList.toggle('text-only', config.textOnly);
   drag.hidden = !state.editing;
   title.textContent = config.title;
-  header.hidden = !config.title && !state.editing;
+  header.hidden = config.textOnly || (!config.title && !state.editing);
   panel.style.setProperty('--size', config.fontSize + 'px');
   panel.style.setProperty('--weight', config.fontWeight);
   panel.style.setProperty('--font', config.font === 'system-ui' ? 'system-ui' : JSON.stringify(config.font));
@@ -45,8 +50,9 @@ function present(state) {
     const item = config.metrics[id];
     if (!item.enabled) continue;
     const row = template.content.firstElementChild.cloneNode(true);
-    row.querySelector('.label').textContent = item.label;
-    row.querySelector('.track').hidden = !config.showBars;
+    const label = config.textOnly && id === 'fps' && item.label === '帧率' ? 'FPS' : item.label;
+    row.querySelector('.label').textContent = config.textOnly ? label.replace(/[:：]$/, '') + ':' : label;
+    row.querySelector('.track').hidden = config.textOnly || !config.showBars;
     displayed.set(id, row);
     rows.append(row);
   }
