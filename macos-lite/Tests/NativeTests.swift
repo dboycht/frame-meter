@@ -4,6 +4,12 @@ import Foundation
 @main
 enum NativeTests {
     static func main() throws {
+        let arguments = CommandLine.arguments
+        if arguments.count == 4 && arguments[1] == "--exchange" {
+            let value = try PresetExchange.readFile(URL(fileURLWithPath: arguments[2]), base: Preferences())
+            try PresetExchange.encode(value.preferences, name: value.name).write(to: URL(fileURLWithPath: arguments[3]))
+            return
+        }
         if CommandLine.arguments.contains("--benchmark") {
             benchmark()
             return
@@ -88,7 +94,7 @@ enum NativeTests {
         precondition(rows.map(\.style) == [.gauge, .bars, .trend, .text])
         precondition(rows.map(\.alert) == [true, true, false, false])
         precondition(rows[0].text == "▲ 44% / 50%" && rows[0].color == "#FF00FF")
-        precondition(rows[2].raw == nil && rows[3].text == "{fps}")
+        precondition(rows[2].raw == nil && rows[3].text == "—")
 
         let portable = try PresetExchange.encode(source, name: "Mixed")
         let imported = try PresetExchange.decode(portable, base: saved)
@@ -126,7 +132,8 @@ enum NativeTests {
         mutated = root
         mutated["version"] = 2
         let newVersion = try JSONSerialization.data(withJSONObject: mutated)
-        for invalid in [privateField, invalidItem, newVersion, Data(count: PresetExchange.maxBytes + 1)] {
+        let duplicate = Data(#"{"name":"one","\u006eame":"two","version":1}"#.utf8)
+        for invalid in [privateField, invalidItem, newVersion, duplicate, Data(count: PresetExchange.maxBytes + 1)] {
             do {
                 _ = try PresetExchange.decode(invalid, base: saved)
                 preconditionFailure("Invalid preset was accepted")

@@ -1,0 +1,29 @@
+{
+  "schema": "frame-meter-display",
+  "version": 1,
+  "name": "Shared metrics",
+  "display": {
+    "mode": "dashboard",
+    "metrics": ["cpu", "ram", "ram_capacity", "fps", "down"],
+    "template": "CPU {cpu}\nRAM {ram}",
+    "fontFamily": "Arial",
+    "textColor": "#EDF4F1",
+    "accentColor": "#B9F66E",
+    "backgroundColor": "#18242D",
+    "fontSize": 18,
+    "opacity": 88,
+    "width": 345,
+    "columns": 2,
+    "spacing": 7,
+    "transparent": false,
+    "showHistory": true,
+    "historyLength": 30,
+    "useDisplayItems": true,
+    "displayItems": [
+      {"template":"CPU {cpu} | RAM {ram}","style":"gauge","color":"#66AA99","alertColor":"#FE7562","rule":"atLeast","threshold":80},
+      {"template":"RAM {ram_used} / {ram_total}","style":"bars","rule":"atMost","threshold":4},
+      {"template":"Network {down} | FPS {fps}","style":"trend","rule":"atLeast","threshold":100},
+      {"template":"FPS {fps} | GPU {gpu}","style":"text","rule":"none","threshold":0}
+    ]
+  }
+}

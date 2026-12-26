@@ -473,6 +473,7 @@ sealed class FrameMeter : ApplicationContext
         };
 
         bool applyingPreset = false;
+        DisplayProfile portableFields = saved;
         Action preview = () => {
             if (applyingPreset) return;
             options = new Options {
@@ -480,7 +481,7 @@ sealed class FrameMeter : ApplicationContext
                 LowFps = lowFps.Checked, Gpu = gpuLoad.Checked, DedicatedGpuMemory = dedicated.Checked,
                 SharedGpuMemory = shared.Checked, RamCapacity = ramCapacity.Checked,
                 FpsPercent = percent.Checked, ProcessName = process.Text.Trim(),
-                FontName = (string)font.SelectedItem,
+                FontName = font.SelectedIndex == 0 ? "" : (string)font.SelectedItem,
                 CpuLabel = LabelText(labels[0].Text, "CPU"), FpsLabel = LabelText(labels[1].Text, "FPS"),
                 RamLabel = LabelText(labels[2].Text, "内存"), Target = (int)target.Value,
                 FontSize = (int)size.Value, Text = color,
@@ -490,12 +491,14 @@ sealed class FrameMeter : ApplicationContext
                 Spacing = (int)spacing.Value, Padding = (int)padding.Value, Decimals = (int)decimals.Value,
                 RefreshInterval = (int)interval.Value, Accent = accentColor, Background = backgroundColor,
                 BackgroundOpacity = (int)opacity.Value, X = overlay.Left, Y = overlay.Top,
-                UseItems = itemSettings.Enabled, Items = itemSettings.Snapshot(), Presets = presetSettings.Snapshot()
+                UseItems = itemSettings.Enabled, Items = itemSettings.Snapshot(), Presets = presetSettings.Snapshot(),
+                ForeignMetrics = portableFields.ForeignMetrics, PortableHistory = portableFields.PortableHistory,
+                PortableHistoryLength = portableFields.PortableHistoryLength
             };
             ApplyStyle();
             string[] unknown = display.UnknownTokens();
             templateStatus.Text = display.TooManyLines ? "模板最多 12 行。" : unknown.Length > 0
-                ? "原样显示未识别的占位符 " + string.Join("、", unknown.Take(3))
+                ? "本机不可用的占位符 " + string.Join("、", unknown.Take(3))
                 : "可用双大括号输入原样花括号，例如 {{FPS}}。";
             columns.Enabled = !options.UseItems && options.DisplayMode == OverlayMode.Dashboard;
             chooseAccent.Enabled = options.UseItems || options.DisplayMode != OverlayMode.Text;
@@ -509,6 +512,7 @@ sealed class FrameMeter : ApplicationContext
         };
         presetSettings.Apply += profile => {
             applyingPreset = true;
+            portableFields = profile;
             try {
                 itemSettings.Restore(profile);
                 textOnly.Checked = profile.TextOnly;
@@ -519,9 +523,11 @@ sealed class FrameMeter : ApplicationContext
                 labels[0].Text = profile.CpuLabel ?? "";
                 labels[1].Text = profile.FpsLabel ?? "";
                 labels[2].Text = profile.RamLabel ?? "";
-                string fontName = string.IsNullOrWhiteSpace(profile.FontName) ? "Segoe UI" : profile.FontName;
-                int fontIndex = font.FindStringExact(fontName);
-                font.SelectedIndex = fontIndex >= 0 ? fontIndex : font.Items.Add(fontName);
+                if (string.IsNullOrWhiteSpace(profile.FontName)) font.SelectedIndex = 0;
+                else {
+                    int fontIndex = font.FindStringExact(profile.FontName);
+                    font.SelectedIndex = fontIndex >= 0 ? fontIndex : font.Items.Add(profile.FontName);
+                }
                 size.Value = OverlayStyle.Clamp(profile.FontSize, 10, 48);
                 color = profile.Text;
                 outline.Checked = profile.TextOutline;
@@ -671,8 +677,9 @@ sealed class FrameMeter : ApplicationContext
 
     static ComboBox CreateFontPicker(string savedName)
     {
-        string selected = string.IsNullOrWhiteSpace(savedName) ? "Segoe UI" : savedName.Trim();
-        var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase) { selected };
+        string selected = savedName?.Trim();
+        var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrEmpty(selected)) names.Add(selected);
         using (var installed = new System.Drawing.Text.InstalledFontCollection()) {
             foreach (FontFamily family in installed.Families) {
                 using (family) names.Add(family.Name);
@@ -684,8 +691,10 @@ sealed class FrameMeter : ApplicationContext
             DropDownStyle = ComboBoxStyle.DropDownList,
             MaxDropDownItems = 12
         };
+        picker.Items.Add("系统字体");
         picker.Items.AddRange(names.ToArray());
-        picker.SelectedItem = selected;
+        if (string.IsNullOrEmpty(selected)) picker.SelectedIndex = 0;
+        else picker.SelectedItem = selected;
         return picker;
     }
 

@@ -43,7 +43,7 @@ enum PresetExchange {
         init(_ preferences: Preferences) {
             let value = preferences.normalized()
             mode = value.mode
-            metrics = value.metrics.map { metric in
+            let local = value.metrics.map { metric in
                 switch metric {
                 case .ramCapacity: return "ram_capacity"
                 case .download: return "down"
@@ -51,6 +51,7 @@ enum PresetExchange {
                 default: return metric.rawValue
                 }
             }
+            metrics = local + (value.foreignMetrics ?? []).filter { !local.contains($0) }
             template = value.template
             fontFamily = value.fontFamily
             textColor = value.textColor
@@ -70,7 +71,7 @@ enum PresetExchange {
 
         var valid: Bool {
             metrics.count <= 20 && metrics.allSatisfy { code in
-                code.range(of: #"^[a-z][a-z0-9_]{0,39}$"#, options: .regularExpression) != nil
+                code.range(of: #"\A[a-z][a-z0-9_]{0,39}\z"#, options: .regularExpression) != nil
             } &&
             template == Template.limit(template) && fontFamily.count <= 100 &&
             [textColor, accentColor, backgroundColor].allSatisfy(Preferences.isColor) &&
@@ -111,6 +112,7 @@ enum PresetExchange {
             next.historyLength = historyLength
             next.useDisplayItems = useDisplayItems
             next.displayItems = displayItems
+            next.foreignMetrics = unknown.isEmpty ? nil : Array(Set(unknown)).sorted()
             return (next.normalized(), Array(Set(unknown)).sorted())
         }
     }
@@ -141,6 +143,7 @@ enum PresetExchange {
 
     static func decode(_ data: Data, base: Preferences) throws -> Imported {
         guard data.count <= maxBytes else { throw Rejection.tooLarge }
+        try validateKeyUniqueness(data)
         guard let envelope = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               envelope["schema"] as? String == schema,
               envelope["version"] as? Int == version else { throw Rejection.unsupported }
@@ -155,6 +158,42 @@ enum PresetExchange {
               validName(decoded.name), decoded.display.valid else { throw Rejection.malformed }
         let (staged, unknown) = decoded.display.decode(into: base)
         return Imported(name: decoded.name, preferences: staged, unknownMetrics: unknown)
+    }
+
+    private static func validateKeyUniqueness(_ data: Data) throws {
+        // Foundation decodes duplicate members last-wins. Check object keys before decoding.
+        let bytes = Array(data)
+        let whitespace: Set<UInt8> = [9, 10, 13, 32]
+        let decoder = JSONDecoder()
+        var scopes: [Set<String>] = []
+        var index = 0
+        while index < bytes.count {
+            switch bytes[index] {
+            case 123, 91:
+                guard scopes.count < 8 else { throw Rejection.malformed }
+                scopes.append([])
+            case 125, 93:
+                guard !scopes.isEmpty else { throw Rejection.malformed }
+                scopes.removeLast()
+            case 34:
+                let start = index
+                index += 1
+                while index < bytes.count && bytes[index] != 34 {
+                    index += bytes[index] == 92 ? 2 : 1
+                }
+                guard index < bytes.count else { throw Rejection.malformed }
+                var next = index + 1
+                while next < bytes.count && whitespace.contains(bytes[next]) { next += 1 }
+                if next < bytes.count && bytes[next] == 58 {
+                    guard !scopes.isEmpty,
+                          let key = try? decoder.decode(String.self, from: Data(bytes[start...index])),
+                          scopes[scopes.count - 1].insert(key).inserted else { throw Rejection.malformed }
+                }
+            default: break
+            }
+            index += 1
+        }
+        guard scopes.isEmpty else { throw Rejection.malformed }
     }
 
     private static func validName(_ name: String) -> Bool {

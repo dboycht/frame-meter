@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 
@@ -11,7 +12,7 @@ internal sealed class ItemSettings
     readonly TextBox template = new TextBox { MaxLength = 200 };
     readonly ComboBox appearance = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
     readonly ComboBox rule = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-    readonly NumericUpDown threshold = new NumericUpDown { Minimum = 0, Maximum = 1000000, DecimalPlaces = 2 };
+    readonly NumericUpDown threshold = new NumericUpDown { Minimum = 0, Maximum = PortablePreset.MaximumThreshold, DecimalPlaces = 2 };
     readonly Button color = new Button { Text = "显示颜色", AutoSize = true };
     readonly Button alertColor = new Button { Text = "提醒颜色", AutoSize = true };
     readonly Button useDefault = new Button { Text = "恢复默认色", AutoSize = true };
@@ -214,11 +215,46 @@ internal sealed class PresetSettings
             ItemSettings.Button("应用到预览", ApplySelected), ItemSettings.Button("移除自定义预设", Remove)));
         SettingsShell.Row(fields, "新预设名称", name);
         SettingsShell.Row(fields, "", ItemSettings.Button("将当前显示存为预设", Store));
+        SettingsShell.Row(fields, "", ItemSettings.Group(
+            ItemSettings.Button("导入 JSON…", Import), ItemSettings.Button("导出当前…", Export)));
         SettingsShell.Row(fields, "", status);
         Refresh(0);
     }
 
     internal List<DisplayPreset> Snapshot() { return DisplayPreset.CopySaved(saved); }
+
+    void Import()
+    {
+        using (var dialog = new OpenFileDialog { Filter = "Frame Meter JSON (*.json)|*.json", CheckFileExists = true }) {
+            if (dialog.ShowDialog(choices.FindForm()) != DialogResult.OK || Capture == null) return;
+            try {
+                DisplayProfile profile = PortablePreset.Read(dialog.FileName, Capture(), out var title, out var unavailable);
+                Apply?.Invoke(profile);
+                var options = new Options();
+                profile.CopyInto(options);
+                string[] missing = unavailable.Concat(new DisplayTemplate(options).UnknownTokens()).Distinct().Take(4).ToArray();
+                status.Text = "已预览「" + title + "」，保存后应用。" +
+                    (missing.Length == 0 ? "" : " 不可用指标：" + string.Join("、", missing));
+            } catch (InvalidDataException error) { status.Text = error.Message; }
+              catch (IOException error) { status.Text = error.Message; }
+              catch (UnauthorizedAccessException) { status.Text = "无法读取该文件。"; }
+        }
+    }
+
+    void Export()
+    {
+        using (var dialog = new SaveFileDialog { Filter = "Frame Meter JSON (*.json)|*.json",
+            FileName = "Frame Meter Display.json", AddExtension = true }) {
+            if (dialog.ShowDialog(choices.FindForm()) != DialogResult.OK || Capture == null) return;
+            try {
+                byte[] data = PortablePreset.Encode(Capture(), "Frame Meter Display");
+                File.WriteAllBytes(dialog.FileName, data);
+                status.Text = "已导出当前显示草稿。";
+            } catch (InvalidDataException error) { status.Text = error.Message; }
+              catch (IOException error) { status.Text = error.Message; }
+              catch (UnauthorizedAccessException) { status.Text = "无法写入该文件。"; }
+        }
+    }
 
     void Refresh(int index)
     {

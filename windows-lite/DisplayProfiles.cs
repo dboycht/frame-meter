@@ -18,10 +18,11 @@ public sealed class DisplayItem
     {
         var copy = (DisplayItem)MemberwiseClone();
         copy.Template = (copy.Template ?? "").Replace('\r', ' ').Replace('\n', ' ');
-        if (copy.Template.Length > 200) copy.Template = copy.Template.Substring(0, 200);
+        var boundaries = System.Globalization.StringInfo.ParseCombiningCharacters(copy.Template);
+        if (boundaries.Length > 200) copy.Template = copy.Template.Substring(0, boundaries[200]);
         if (!Enum.IsDefined(typeof(ItemAppearance), copy.Appearance)) copy.Appearance = ItemAppearance.Text;
         if (!Enum.IsDefined(typeof(ThresholdRule), copy.ThresholdRule)) copy.ThresholdRule = ThresholdRule.None;
-        copy.Threshold = Math.Max(0, Math.Min(1000000, copy.Threshold));
+        copy.Threshold = Math.Max(0, Math.Min(PortablePreset.MaximumThreshold, copy.Threshold));
         return copy;
     }
 
@@ -52,6 +53,9 @@ public class DisplayProfile
     public int Background = Color.FromArgb(27, 31, 38).ToArgb(), BackgroundOpacity = 92;
     public bool UseItems;
     public List<DisplayItem> Items = new List<DisplayItem>();
+    public string[] ForeignMetrics = new string[0];
+    public bool? PortableHistory;
+    public int? PortableHistoryLength;
 
     internal static List<DisplayItem> CopyItems(IEnumerable<DisplayItem> items)
     {
@@ -80,6 +84,9 @@ public class DisplayProfile
         target.PanelWidth = PanelWidth; target.Columns = Columns; target.Spacing = Spacing; target.Padding = Padding;
         target.Decimals = Decimals; target.Accent = Accent; target.Background = Background; target.BackgroundOpacity = BackgroundOpacity;
         target.UseItems = UseItems; target.Items = CopyItems(Items);
+        target.ForeignMetrics = (string[])(ForeignMetrics ?? new string[0]).Clone();
+        target.PortableHistory = PortableHistory;
+        target.PortableHistoryLength = PortableHistoryLength;
     }
 }
 

@@ -32,7 +32,9 @@ CPU {cpu} · 内存 {ram}
 
 预设使用 UTF-8 JSON，大小上限 32 KiB。根对象字段为 `schema`（`frame-meter-display`）、`version`（`1`）、`name` 和 `display`。显示字段包含整体样式、指标、模板、字体、配色、布局、趋势长度和逐项样式。每项使用 `template`、`style`（`text`、`bars`、`gauge`、`trend`）、可选 `color` 和 `alertColor`（`#RRGGBB`）、`rule`（`none`、`atLeast`、`atMost`）及 `threshold`。宽度、列数和字号按接收端范围调整。
 
-导出字段不包含浮窗坐标、刷新间隔、其他预设、进程名或设备路径。模板原文随文件共享。未知指标会提示，模板里的未知占位符保留原样。Windows Lite 接入时需要映射指标和显示项样式，适配字号单位及布局范围，并实现同一个版本化文件的导入导出。
+Windows Lite 和原生 macOS 版可以互相导入显示预设。导出的结构化字段仅包含显示配置，模板原文随文件共享。导入时，本平台暂不可用的已知指标显示横线，完全未知的模板占位符保留原样。换回支持该指标的平台时会按当地数据源恢复显示。Windows Lite 保留导入的全局趋势设置供往返，其趋势以独立项样式启用。
+
+[双端示例预设](../test/fixtures/frame-meter-display.json) 可直接导入。完成两端的构建和模型测试后，在仓库根目录运行 `bash test/preset-exchange.sh /path/to/dotnet`，检查 Mac → Windows → Mac 和 Windows → Mac → Windows 两条往返。
 
 ## 从工作区构建与验证
 

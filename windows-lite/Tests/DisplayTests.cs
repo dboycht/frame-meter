@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Xml.Serialization;
 
@@ -15,8 +17,13 @@ static class DisplayTests
         checks++;
     }
 
-    static void Main()
+    static void Main(string[] args)
     {
+        if (args.Length == 3 && args[0] == "--exchange") {
+            var exchange = PortablePreset.Read(args[1], new Options(), out var name, out _);
+            File.WriteAllBytes(args[2], PortablePreset.Encode(exchange, name));
+            return;
+        }
         Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
         var serializer = new XmlSerializer(typeof(Options));
         var before = (Options)serializer.Deserialize(new StringReader(
@@ -64,6 +71,36 @@ static class DisplayTests
             Check(decoded.Items[1].Appearance == ItemAppearance.Trend && decoded.Items[1].Threshold == 50 &&
                 decoded.Presets[0].Name == "Custom", "Per-item styles and named presets persist");
         }
+        CheckPortablePreset();
         Console.WriteLine(checks + " cross-platform Windows Lite display checks passed.");
+    }
+
+    static void CheckPortablePreset()
+    {
+        var saved = new Options { ProcessName = "local-only.exe", X = 110, RefreshInterval = 850, TextOutline = false };
+        var staged = PortablePreset.Read("test/fixtures/frame-meter-display.json", saved, out var name, out var unavailable);
+        Check(name == "Shared metrics" && unavailable.SequenceEqual(new[] { "down" }), "Read shared format and retain unavailable metrics");
+        Check(staged.TextOutline == saved.TextOutline && staged.Items.Count == 4 && !saved.UseItems, "Import stages a separate draft");
+        var preview = new Options { ProcessName = saved.ProcessName, X = saved.X, RefreshInterval = saved.RefreshInterval };
+        staged.CopyInto(preview);
+        var rows = new DisplayTemplate(preview).Render(new LiveMetrics { Cpu = 85, Fps = 120 });
+        Check(rows[0].Alert && rows[0].Proportion == .85 && rows[0].ItemColor == unchecked((int)0xfffe7562), "Shared threshold, fraction and alert color");
+        Check(!rows[2].Alert && rows[2].Value.StartsWith("Network —"), "Unavailable rate cannot alarm on the following FPS value");
+        Check(preview.ProcessName == saved.ProcessName && preview.X == saved.X && preview.RefreshInterval == saved.RefreshInterval, "Keep local machine settings");
+        string json = Encoding.UTF8.GetString(PortablePreset.Encode(preview, name));
+        Check(!json.Contains("local-only.exe") && !json.Contains("processName"), "Export excludes local capture data");
+        foreach (string invalid in new[] {
+            json.Replace("\"version\": 1", "\"version\": 9"),
+            json.Replace("\"version\": 1", "\"version\": 1, \"version\": 1"),
+            json.Replace("\"version\": 1", "\"version\": 1, \"processName\": \"private\""),
+            json.Replace("#FE7562", "#XYZ123"),
+            json.Replace("\"threshold\": 80", "\"threshold\": -80"),
+            new string(' ', 32769)
+        }) {
+            try {
+                PortablePreset.Decode(Encoding.UTF8.GetBytes(invalid), saved, out _, out _);
+                Check(false, "An invalid preset was accepted");
+            } catch (InvalidDataException) { checks++; }
+        }
     }
 }

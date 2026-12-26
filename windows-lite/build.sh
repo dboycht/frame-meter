@@ -22,7 +22,7 @@ export DOTNET_CLI_HOME="$PWD/$work"
 
 compiler=("$dotnet_path" "$roslyn_path" -nologo -noconfig -nostdlib -optimize+ -warnaserror+ "-lib:$references"
     -r:mscorlib.dll -r:System.dll -r:System.Core.dll -r:System.Drawing.dll -r:System.Windows.Forms.dll
-    -r:System.Xml.dll -r:System.Management.dll)
+    -r:System.Xml.dll -r:System.Management.dll -r:System.Runtime.Serialization.dll)
 
 runtime=$("$dotnet_path" --list-runtimes | awk '$1 == "Microsoft.NETCore.App" { last = $2 } END { print last }')
 [[ -n "$runtime" ]]

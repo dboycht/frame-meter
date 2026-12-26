@@ -41,3 +41,9 @@ GPU {gpu} · CPU {cpu}
 ```sh
 bash windows-lite/build.sh /path/to/dotnet /path/to/csc.dll /path/to/net48 /path/to/presentmon
 ```
+
+## 跨平台显示预设
+
+在「设置 → 显示预设」使用「导入 JSON」预览显示草稿，检查后点「保存并锁定」应用。「导出当前」可共享当前草稿。格式与[原生 macOS 版](../macos-lite/README.md)相同，文件最多 32 KiB。便携格式最多 10 项，每项模板最多 200 个字符，整体模板最多 10 行、900 字符。Windows 本地模板仍可使用原有的 12 行上限。
+
+CPU 和内存占用的阈值用百分比数值，内存容量用 GiB，帧率用 FPS，网络速率用 B/s。另一平台专属的占位符可继续保留，在缺乏对应数据的平台显示横线。显示预设只交换显示字段及模板原文，导入时保留本机的采集目标、刷新间隔和浮窗位置。

@@ -39,6 +39,7 @@ internal sealed class DisplayTemplate
         "fps", "fps_percent", "fps_target", "low", "cpu", "gpu", "ram", "ram_used", "ram_total",
         "ram_capacity", "vram", "shared_vram", "game"
     };
+    static readonly string[] MacMetrics = { "battery", "disk", "down", "up" };
     internal const string Example = "FPS {fps} · 1% Low {low}\nGPU {gpu} · CPU {cpu}\n显存 {vram} · 内存 {ram}";
 
     readonly Options options;
@@ -92,6 +93,7 @@ internal sealed class DisplayTemplate
             { "shared_vram", Capacity("共享显存", data.Shared) },
             { "game", Plain("游戏", string.IsNullOrEmpty(options.ProcessName) ? "—" : options.ProcessName) }
         };
+        foreach (string key in MacMetrics) values.Add(key, new OverlayRow { Label = key, Value = "—", Numeric = true });
         if (items != null) {
             var sampledKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (DisplayItem item in items) {
@@ -146,6 +148,8 @@ internal sealed class DisplayTemplate
         if (options.Gpu) result.Add(values["gpu"]);
         if (options.DedicatedGpuMemory) result.Add(values["vram"]);
         if (options.SharedGpuMemory) result.Add(values["shared_vram"]);
+        foreach (string key in options.ForeignMetrics ?? new string[0])
+            result.Add(Plain(key, "—"));
         return result;
     }
 

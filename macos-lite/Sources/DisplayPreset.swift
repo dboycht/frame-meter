@@ -11,6 +11,7 @@ struct UserPreset: Codable, Equatable {
     private let historyLength: Int?
     private let useDisplayItems: Bool?
     private let displayItems: [DisplayItem]?
+    private let foreignMetrics: [String]?
 
     init(name: String, settings: Preferences) {
         self.name = name
@@ -31,6 +32,7 @@ struct UserPreset: Codable, Equatable {
         historyLength = settings.historyLength
         useDisplayItems = settings.useDisplayItems
         displayItems = settings.displayItems
+        foreignMetrics = settings.foreignMetrics
     }
 
     func apply(to settings: Preferences) -> Preferences {
@@ -52,6 +54,7 @@ struct UserPreset: Codable, Equatable {
         value.historyLength = historyLength
         value.useDisplayItems = useDisplayItems
         value.displayItems = displayItems
+        value.foreignMetrics = foreignMetrics
         return value.normalized()
     }
 

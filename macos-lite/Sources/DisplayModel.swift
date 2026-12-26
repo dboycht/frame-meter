@@ -54,6 +54,7 @@ struct Preferences: Codable, Equatable {
     var presets: [UserPreset]?
     var useDisplayItems: Bool?
     var displayItems: [DisplayItem]?
+    var foreignMetrics: [String]?
 
     func normalized() -> Self {
         var value = self
@@ -143,6 +144,7 @@ struct Template {
     static let maxCharacters = 900
     static let maxLines = 10
     static let tokens = ["cpu", "ram", "ram_used", "ram_total", "ram_capacity", "battery", "disk", "down", "up"]
+    static let windowsNumeric = ["fps", "fps_percent", "fps_target", "low", "gpu", "vram", "shared_vram"]
     static let example = "CPU {cpu} · 内存 {ram}\n已用 {ram_used} ／ {ram_total}"
     private static let pattern = try! NSRegularExpression(pattern: #"\{\{|\}\}|\{([a-zA-Z][a-zA-Z0-9_]*)\}"#)
 
@@ -193,6 +195,7 @@ struct Template {
         known["disk"]?.raw = gibibytes(sample.diskUsed)
         known["down"]?.raw = sample.download
         known["up"]?.raw = sample.upload
+        for key in windowsNumeric + ["game"] { known[key] = DisplayRow(label: key, value: "—", fraction: nil) }
         if preferences.useDisplayItems == true {
             return (preferences.displayItems ?? []).prefix(DisplayItem.maxItems).map { item in
                 let (text, reference) = expand(item.template, values: known, firstNumeric: true)
@@ -204,7 +207,7 @@ struct Template {
         }
         let source = limit(preferences.template)
         if source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return preferences.metrics.compactMap { metric in
+            let supported: [DisplayRow] = preferences.metrics.compactMap { metric in
                 switch metric {
                 case .ramCapacity: return known["ram_capacity"]
                 case .download: return known["down"]
@@ -212,6 +215,7 @@ struct Template {
                 default: return known[metric.rawValue]
                 }
             }
+            return supported + (preferences.foreignMetrics ?? []).map { DisplayRow(label: $0, value: "—", fraction: nil) }
         }
         return source.components(separatedBy: "\n").map { line in
             let (text, reference) = expand(line, values: known, firstNumeric: false)
@@ -230,8 +234,9 @@ struct Template {
             if token.location == NSNotFound {
                 output += String(text.substring(with: match.range).prefix(1))
             } else if let value = values[text.substring(with: token).lowercased()] {
+                let key = text.substring(with: token).lowercased()
                 output += value.value
-                if representative == nil && (firstNumeric || value.trend != nil) { representative = value }
+                if representative == nil && ((firstNumeric && key != "game") || value.trend != nil) { representative = value }
             } else {
                 output += text.substring(with: match.range)
             }
