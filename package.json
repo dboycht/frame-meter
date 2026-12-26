@@ -1,0 +1,15 @@
+{
+  "name": "frame-meter",
+  "productName": "Frame Meter",
+  "version": "1.0.1",
+  "private": true,
+  "description": "Configurable desktop performance overlay",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "electron": "45.8.2"
+  }
+}

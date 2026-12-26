@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'">
+<title>Frame Meter 设置</title>
+<link rel="stylesheet" href="settings.css">
+<script defer src="settings-view.js"></script>
+</head>
+<body>
+<header class="app-header">
+  <div><p class="brand">FRAME METER <span id="version"></span></p><h1>浮窗设置</h1></div>
+  <div class="edit-note"><i></i> 预览中 · 可以拖动浮窗</div>
+</header>
+<form id="settings">
+  <div class="content">
+    <section aria-labelledby="appearance">
+      <h2 id="appearance">外观</h2>
+      <div class="fields">
+        <label>浮窗标题<input name="title" maxlength="32" placeholder="留空隐藏标题"></label>
+        <label>字体<input name="font" list="fonts" maxlength="90"></label>
+        <datalist id="fonts">
+          <option value="system-ui"></option><option value="Microsoft YaHei UI"></option>
+          <option value="Segoe UI"></option><option value="PingFang SC"></option>
+          <option value="Noto Sans CJK SC"></option><option value="Cascadia Mono"></option>
+          <option value="Menlo"></option>
+        </datalist>
+        <label>字号（px）<input name="fontSize" type="number" min="10" max="36"></label>
+        <label>字重<select name="fontWeight"><option value="300">细体</option>
+          <option value="400">常规</option><option value="500">中等</option>
+          <option value="600">半粗</option><option value="700">粗体</option><option value="800">特粗</option></select></label>
+        <label>窗口宽度（px）<input name="width" type="number" min="200" max="480"></label>
+        <label>背景不透明度（%）<input name="opacity" type="number" min="25" max="100"></label>
+      </div>
+      <div class="colors">
+        <label><input name="textColor" type="color">文字</label>
+        <label><input name="accentColor" type="color">进度条</label>
+        <label><input name="alertColor" type="color">告警</label>
+        <label><input name="background" type="color">背景</label>
+      </div>
+    </section>
+    <section aria-labelledby="metrics-title">
+      <h2 id="metrics-title">指标与百分比</h2>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>显示</th><th>文字</th><th>单位</th><th>告警线</th><th>手动值</th><th>排序</th></tr></thead>
+          <tbody id="metrics"></tbody>
+        </table>
+      </div>
+      <p class="hint">手动值留空时显示实时数据。告警线设为 0 即关闭。帧率低于告警线变色，CPU 和内存达到告警线变色。</p>
+      <div class="fields format">
+        <label>刷新间隔（毫秒）<input name="refresh" type="number" min="250" max="3000" step="50"></label>
+        <label>小数位<select name="precision"><option>0</option><option>1</option><option>2</option></select></label>
+        <label class="checkbox"><input type="checkbox" name="showUnits">显示单位</label>
+        <label class="checkbox"><input type="checkbox" name="showBars">显示进度条</label>
+      </div>
+    </section>
+    <section aria-labelledby="capture">
+      <h2 id="capture">Windows 游戏帧率</h2>
+      <div id="capture-fields" class="fields">
+        <label>游戏进程名<input name="process" placeholder="game.exe" maxlength="160"></label>
+        <label class="wide">PresentMon 命令行采集器
+          <span class="path"><input name="presentMon" placeholder="自动查找同目录 PresentMon.exe">
+          <button id="browse" type="button">浏览…</button></span>
+        </label>
+      </div>
+      <p id="status" class="hint" role="status"></p>
+    </section>
+  </div>
+  <footer>
+    <div class="secondary"><button id="position" type="button">移回右上角</button><button id="reset" type="button">恢复默认</button></div>
+    <span id="error" role="alert"></span>
+    <button id="cancel" type="button">取消</button><button id="save" class="primary" type="submit">保存并锁定</button>
+  </footer>
+</form>
+<template id="metric-row">
+  <tr>
+    <td><label class="metric-name"><input data-field="enabled" type="checkbox"><span></span></label></td>
+    <td><input data-field="label" maxlength="24"></td>
+    <td><input data-field="unit" maxlength="10"></td>
+    <td><input data-field="threshold" type="number" min="0"></td>
+    <td><input data-field="manual" type="number" min="0" step="0.01" placeholder="实时"></td>
+    <td><div class="arrows"><button type="button" data-shift="-1">↑</button><button type="button" data-shift="1">↓</button></div></td>
+  </tr>
+</template>
+</body>
+</html>

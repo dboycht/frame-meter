@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'">
+<title>Frame Meter</title>
+<link rel="stylesheet" href="overlay.css">
+<script defer src="overlay-view.js"></script>
+</head>
+<body>
+<main id="panel">
+  <header id="header"><i></i><span id="title"></span><span id="drag" hidden>拖动浮窗</span></header>
+  <div id="rows"></div>
+</main>
+<template id="row">
+  <div class="metric">
+    <div class="line"><span class="label"></span><span class="reading"><b></b><small></small></span></div>
+    <div class="track"><div></div></div>
+  </div>
+</template>
+</body>
+</html>
