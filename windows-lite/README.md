@@ -10,6 +10,22 @@
 
 在「浮窗外观 → 字体」可从当前 Windows 已安装的字体中选择。修改后立即预览，点「保存并锁定」记住选择，取消可恢复之前的设置。
 
+## 浮窗与显示编辑器
+
+「浮窗外观」可选纯文字、条形面板和仪表盘，并设置透明背景、字体、描边、强调色、面板底色和不透明度。「显示编辑器」可调整宽度、对齐、仪表盘列数、行距和内边距。右侧与桌面浮窗同步预览。
+
+模板留空时按「监控指标」的勾选生成内容。每行是一项，最多 12 行，输入顺序就是显示顺序。下面的示例用实时占位符组合帧率和硬件读数。
+
+```text
+FPS {fps} · 1% Low {low}
+GPU {gpu} · CPU {cpu}
+显存 {vram} · 内存 {ram}
+```
+
+模板里使用的指标会自动取样。图形模式下，每行使用第一个可绘制的指标生成刻度。FPS 和 1% Low 以目标 FPS 作为刻度，百分比以 100% 为满刻度。显存容量没有统一的满刻度，按实际容量显示。双大括号显示原样花括号，例如 `{{fps}}` 显示为 `{fps}`。
+
+设置侧栏和托盘菜单都可以打开「关于」，查看当前版本。
+
 ## 构建
 
-用 Roslyn C# 编译器编译此目录的 .cs 文件，目标为 x64 Windows GUI 程序，嵌入 FrameMeter.manifest，引用 .NET Framework 4.8 的 mscorlib、System、System.Core、System.Drawing、System.Windows.Forms、System.Xml 和 System.Management。交付 EXE 时附带 FrameMeterLite.exe.config、PresentMon.exe 和 PresentMon-LICENSE.txt。
+用 Roslyn C# 编译器编译此目录的 .cs 文件，目标为 x64 Windows GUI 程序。通过 `-win32manifest` 嵌入 FrameMeter.manifest，通过 `-win32icon` 嵌入 FrameMeter.ico。从仓库根 package.json 读取版本，生成 AssemblyFileVersion 和 AssemblyInformationalVersion 编译属性。引用 .NET Framework 4.8 的 mscorlib、System、System.Core、System.Drawing、System.Windows.Forms、System.Xml 和 System.Management。交付 EXE 时附带 FrameMeterLite.exe.config、PresentMon.exe 和 PresentMon-LICENSE.txt。

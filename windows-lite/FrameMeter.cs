@@ -23,6 +23,12 @@ public sealed class Options
     public bool TextOutline = true;
     public int OutlineColor = Color.Black.ToArgb(), OutlineWidth = 2;
     public int X = int.MinValue, Y = int.MinValue;
+    public OverlayMode DisplayMode = OverlayMode.Text;
+    public OverlayTextAlignment TextAlignment = OverlayTextAlignment.Left;
+    public string DisplayText = "";
+    public int PanelWidth = 400, Columns = 2, Spacing = 4, Padding = 7, Decimals = 0, RefreshInterval = 350;
+    public int Accent = Color.FromArgb(185, 246, 110).ToArgb();
+    public int Background = Color.FromArgb(27, 31, 38).ToArgb(), BackgroundOpacity = 92;
 }
 
 static class Native
@@ -214,10 +220,13 @@ sealed class FrameMeter : ApplicationContext
     readonly GpuTelemetry gpu = new GpuTelemetry();
     readonly Timer timer = new Timer { Interval = 350 };
     readonly NotifyIcon tray;
+    readonly Icon appIcon;
     static readonly string ConfigPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FrameMeterLite", "settings.xml");
     static readonly XmlSerializer Serializer = new XmlSerializer(typeof(Options));
     Options options = Load();
+    DisplayTemplate display;
+    PreviewSurface settingsPreview;
     long lastIdle, lastTotal;
     bool picking;
 
@@ -260,61 +269,58 @@ sealed class FrameMeter : ApplicationContext
         var position = new Point(options.X, options.Y);
         overlay.Location = Screen.AllScreens.Any(screen => screen.WorkingArea.Contains(position))
             ? position : new Point(area.Right - 190, area.Top + 24);
-        overlay.Style(options);
+        ApplyStyle();
+        appIcon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location) ?? (Icon)SystemIcons.Application.Clone();
         var menu = new ContextMenuStrip();
         menu.Items.Add("设置", null, (sender, e) => Settings());
+        menu.Items.Add("关于 Frame Meter Lite", null, (sender, e) => Settings(true));
         menu.Items.Add("退出", null, (sender, e) => ExitThread());
-        tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "Frame Meter Lite", ContextMenuStrip = menu, Visible = true };
+        tray = new NotifyIcon { Icon = appIcon, Text = "Frame Meter Lite", ContextMenuStrip = menu, Visible = true };
         capture.Start(options.ProcessName);
         timer.Tick += (sender, e) => Refresh();
         Refresh();
         timer.Start();
     }
 
-    static string Reading(double? value, string unit)
+    void ApplyStyle()
     {
-        return value.HasValue ? value.Value.ToString("0") + unit : "—";
-    }
-
-    static string MemoryAmount(ulong? bytes)
-    {
-        return bytes.HasValue ? (bytes.Value / 1073741824d).ToString("0.00") + " GiB" : "—";
+        display = new DisplayTemplate(options);
+        overlay.Style(options);
+        timer.Interval = OverlayStyle.Clamp(options.RefreshInterval, 150, 3000);
     }
 
     void Refresh()
     {
-        var lines = new List<string>();
+        var metrics = new LiveMetrics();
         long idle, kernel, user;
         if (Native.GetSystemTimes(out idle, out kernel, out user)) {
             long total = kernel + user;
-            double? cpu = lastTotal > 0 && total > lastTotal
+            metrics.Cpu = lastTotal > 0 && total > lastTotal
                 ? (double?)Math.Max(0, Math.Min(100, 100 - 100d * (idle - lastIdle) / (total - lastTotal))) : null;
-            if (options.Cpu) lines.Add(options.CpuLabel + ": " + Reading(cpu, "%"));
             lastIdle = idle;
             lastTotal = total;
         }
-        if (options.Fps || options.LowFps) {
-            double? low;
-            double? fps = capture.Read(options.LowFps, out low);
-            if (options.Fps) lines.Add(options.FpsLabel + ": " +
-                (options.FpsPercent ? Reading(fps * 100 / options.Target, "%") : Reading(fps, "")));
-            if (options.LowFps) lines.Add("1% Low: " + Reading(low, " FPS"));
+        bool readLow = options.LowFps || display.Uses("low");
+        if (options.Fps || readLow || display.Uses("fps", "fps_percent")) {
+            metrics.Fps = capture.Read(readLow, out metrics.Low);
         }
-        if (options.Ram || options.RamCapacity) {
+        if (options.Ram || options.RamCapacity || display.Uses("ram", "ram_capacity", "ram_total", "ram_used")) {
             var info = new Native.MemoryStatus { Length = (uint)Marshal.SizeOf(typeof(Native.MemoryStatus)) };
-            bool available = Native.GlobalMemoryStatusEx(ref info);
-            if (options.Ram) lines.Add(options.RamLabel + ": " + (available ? info.Load + "%" : "—"));
-            if (options.RamCapacity) lines.Add("内存容量: " + (available
-                ? MemoryAmount(info.Total - Math.Min(info.Total, info.Available)) + " / " + MemoryAmount(info.Total)
-                : "—"));
+            if (Native.GlobalMemoryStatusEx(ref info)) {
+                metrics.Ram = info.Load;
+                metrics.RamTotal = info.Total;
+                metrics.RamUsed = info.Total - Math.Min(info.Total, info.Available);
+            }
         }
-        if (options.Gpu || options.DedicatedGpuMemory || options.SharedGpuMemory) {
+        if (options.Gpu || options.DedicatedGpuMemory || options.SharedGpuMemory || display.Uses("gpu", "vram", "shared_vram")) {
             var sample = gpu.Read();
-            if (options.Gpu) lines.Add("GPU: " + Reading(sample.Load, "%"));
-            if (options.DedicatedGpuMemory) lines.Add("显存: " + MemoryAmount(sample.Dedicated));
-            if (options.SharedGpuMemory) lines.Add("共享显存: " + MemoryAmount(sample.Shared));
+            metrics.Gpu = sample.Load;
+            metrics.Dedicated = sample.Dedicated;
+            metrics.Shared = sample.Shared;
         }
-        if (!picking) overlay.Display(string.Join("\n", lines));
+        var rows = display.Render(metrics);
+        if (!picking) overlay.Display(rows);
+        if (settingsPreview != null) settingsPreview.UpdateView(options, rows);
     }
 
     protected override void ExitThreadCore()
@@ -326,76 +332,26 @@ sealed class FrameMeter : ApplicationContext
         tray.ContextMenuStrip.Dispose();
         tray.Dispose();
         overlay.Dispose();
+        appIcon.Dispose();
         base.ExitThreadCore();
     }
 
-    Form settings;
+    SettingsShell settings;
 
-    void Settings()
+    void Settings(bool about = false)
     {
-        if (settings != null) { settings.Activate(); return; }
+        if (settings != null) {
+            if (about) settings.ShowAbout();
+            settings.Activate();
+            return;
+        }
         var saved = options;
         var position = overlay.Location;
-        var ink = Color.FromArgb(28, 41, 58);
-        var accent = Color.FromArgb(26, 86, 174);
-        var window = new Form {
-            Text = "Frame Meter Lite 设置", ClientSize = new Size(720, 500), MinimumSize = new Size(650, 455),
-            StartPosition = FormStartPosition.CenterScreen, AutoScaleMode = AutoScaleMode.Dpi,
-            AutoScaleDimensions = new SizeF(96, 96), BackColor = Color.White, ForeColor = ink,
-            Font = new Font("Segoe UI", 9.5f)
-        };
-        Font titleFont = new Font(window.Font.FontFamily, 16, FontStyle.Bold);
-        Font mainFont = window.Font;
-        window.Disposed += (sender, e) => { titleFont.Dispose(); mainFont.Dispose(); };
+        var window = new SettingsShell(appIcon);
         settings = window;
-        var body = new Panel { Dock = DockStyle.Fill };
-        var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(24, 18, 24, 10), AutoScroll = true };
-        var sidebar = new FlowLayoutPanel {
-            FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Left, Width = 148,
-            Padding = new Padding(12, 20, 12, 0), BackColor = Color.FromArgb(239, 244, 251)
-        };
-        var footer = new FlowLayoutPanel {
-            Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft,
-            BackColor = Color.FromArgb(244, 247, 251), Height = 58, Padding = new Padding(12, 10, 12, 0)
-        };
-        body.Controls.Add(content);
-        body.Controls.Add(sidebar);
-        window.Controls.Add(body);
-        window.Controls.Add(footer);
-        sidebar.Controls.Add(new Label { Text = "Frame Meter Lite", AutoSize = true, Margin = new Padding(4, 1, 0, 14) });
-        var pages = new List<TableLayoutPanel>();
-        var navigation = new List<Button>();
-        Func<string, TableLayoutPanel> page = (name) => {
-            var table = new TableLayoutPanel {
-                Dock = DockStyle.Top, ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink
-            };
-            table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 136));
-            table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            var title = new Label { Text = name, Font = titleFont, AutoSize = true, Margin = new Padding(0, 0, 0, 14) };
-            table.Controls.Add(title, 0, 0);
-            table.SetColumnSpan(title, 2);
-            table.RowCount = 1;
-            content.Controls.Add(table);
-            pages.Add(table);
+        settingsPreview = window.Preview;
 
-            var button = new Button { Text = name, TextAlign = ContentAlignment.MiddleLeft, Width = 124, Height = 36 };
-            StyleButton(button, false);
-            button.FlatAppearance.BorderSize = 0;
-            sidebar.Controls.Add(button);
-            navigation.Add(button);
-            button.Click += (sender, e) => {
-                for (int i = 0; i < pages.Count; i++) {
-                    bool current = pages[i] == table;
-                    pages[i].Visible = current;
-                    navigation[i].BackColor = current ? Color.FromArgb(216, 232, 253) : sidebar.BackColor;
-                    navigation[i].ForeColor = current ? accent : ink;
-                }
-                content.ScrollControlIntoView(table);
-            };
-            return table;
-        };
-
-        var textOnly = new CheckBox { Checked = saved.TextOnly, Text = "透明纯文字" };
+        var textOnly = new CheckBox { Checked = saved.TextOnly, Text = "透明背景", AutoSize = true };
         var cpu = new CheckBox { Checked = saved.Cpu, Text = "CPU", AutoSize = true };
         var ram = new CheckBox { Checked = saved.Ram, Text = "内存", AutoSize = true };
         var fps = new CheckBox { Checked = saved.Fps, Text = "FPS", AutoSize = true };
@@ -443,38 +399,93 @@ sealed class FrameMeter : ApplicationContext
         var save = new Button { Text = "保存并锁定", AutoSize = true };
         var cancel = new Button { Text = "取消", AutoSize = true };
         foreach (var button in new[] { selectColor, selectOutline, reloadProcesses, picker, cancel, save })
-            StyleButton(button, button == save);
-        footer.Controls.Add(save);
-        footer.Controls.Add(cancel);
+            SettingsShell.StyleButton(button, button == save);
+        window.Footer.Controls.Add(save);
+        window.Footer.Controls.Add(cancel);
 
-        var fields = page("浮窗外观");
-        Action<string, Control> row = (name, control) => {
-            int index = fields.RowCount++;
-            fields.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            fields.Controls.Add(new Label { Text = name, Anchor = AnchorStyles.Left, AutoSize = true }, 0, index);
-            control.Margin = new Padding(2, 5, 2, 5);
-            control.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            fields.Controls.Add(control, 1, index);
+        var mode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        mode.Items.AddRange(new object[] { "纯文字", "条形面板", "仪表盘" });
+        mode.SelectedIndex = OverlayStyle.Clamp((int)saved.DisplayMode, 0, mode.Items.Count - 1);
+        var alignment = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        alignment.Items.AddRange(new object[] { "左对齐", "居中", "右对齐" });
+        alignment.SelectedIndex = OverlayStyle.Clamp((int)saved.TextAlignment, 0, alignment.Items.Count - 1);
+        var width = NumberBox(156, 640, saved.PanelWidth);
+        var columns = NumberBox(1, 4, saved.Columns);
+        var spacing = NumberBox(0, 24, saved.Spacing);
+        var padding = NumberBox(4, 32, saved.Padding);
+        var opacity = NumberBox(20, 100, saved.BackgroundOpacity);
+        var decimals = NumberBox(0, 2, saved.Decimals);
+        var interval = NumberBox(150, 3000, saved.RefreshInterval, 50);
+        int accentColor = saved.Accent, backgroundColor = saved.Background;
+        var chooseAccent = new Button { Text = "选择强调色", AutoSize = true };
+        var chooseBackground = new Button { Text = "选择底色", AutoSize = true };
+        SettingsShell.StyleButton(chooseAccent, false);
+        SettingsShell.StyleButton(chooseBackground, false);
+        var templateBox = new TextBox { Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical,
+            Height = 140, MaxLength = DisplayTemplate.MaxTemplateLength, Text = saved.DisplayText ?? "" };
+        var token = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 134 };
+        token.Items.AddRange(DisplayTemplate.Placeholders.Select(key => (object)("{" + key + "}")).ToArray());
+        token.SelectedIndex = 0;
+        var insertToken = new Button { Text = "插入占位符", AutoSize = true };
+        var example = new Button { Text = "示例", AutoSize = true };
+        var resetTemplate = new Button { Text = "恢复自动", AutoSize = true };
+        var templateActions = new FlowLayoutPanel { AutoSize = true, WrapContents = true };
+        foreach (var button in new[] { insertToken, example, resetTemplate }) SettingsShell.StyleButton(button, false);
+        templateActions.Controls.AddRange(new Control[] { token, insertToken, example, resetTemplate });
+        var templateStatus = new Label { AutoSize = true };
+        insertToken.Click += (sender, e) => {
+            string selected = (string)token.SelectedItem;
+            if (templateBox.TextLength - templateBox.SelectionLength + selected.Length > DisplayTemplate.MaxTemplateLength) return;
+            templateBox.SelectedText = selected;
+            templateBox.Focus();
         };
-        row("显示模式", textOnly);
+        example.Click += (sender, e) => templateBox.Text = DisplayTemplate.Example;
+        resetTemplate.Click += (sender, e) => templateBox.Clear();
+
+        var fields = window.Page("浮窗外观");
+        Action<string, Control> row = (name, control) => SettingsShell.Row(fields, name, control);
+        row("显示样式", mode);
+        row("背景", textOnly);
         row("字体", font);
         row("字号", size);
         row("文字颜色", selectColor);
         row("文字描边", outline);
-        row("描边粗细（像素）", outlineSize);
+        row("描边粗细", outlineSize);
         row("描边颜色", selectOutline);
-        fields = page("监控指标");
+        row("强调色", chooseAccent);
+        row("面板底色", chooseBackground);
+        row("底色不透明度 %", opacity);
+
+        fields = window.Page("显示编辑器");
+        row("", new Label { Text = "每行定义一个显示项。留空时按「监控指标」自动显示。", AutoSize = true });
+        row("", templateBox);
+        row("", templateActions);
+        row("", templateStatus);
+        row("文字对齐", alignment);
+        row("宽度（像素）", width);
+        row("仪表盘列数", columns);
+        row("间距（像素）", spacing);
+        row("内边距（像素）", padding);
+
+        fields = window.Page("监控指标");
         row("显示指标", indicators);
         row("系统内存", ramCapacity);
         row("显卡与显存", gpuIndicators);
         row("指标名称", names);
         row("帧率单位", percent);
         row("目标 FPS", target);
-        fields = page("游戏采集");
+        row("小数位", decimals);
+        row("刷新间隔（ms）", interval);
+
+        fields = window.Page("游戏采集");
         row("游戏进程名", processes);
         row("", pickStatus);
         row("采集状态", status);
-        window.Shown += (sender, e) => navigation[0].PerformClick();
+        window.About(appIcon);
+        window.Shown += (sender, e) => {
+            if (about) window.ShowAbout();
+            else window.SelectPage(0);
+        };
 
         Action preview = () => {
             options = new Options {
@@ -487,9 +498,20 @@ sealed class FrameMeter : ApplicationContext
                 RamLabel = LabelText(labels[2].Text, "内存"), Target = (int)target.Value,
                 FontSize = (int)size.Value, Text = color,
                 TextOutline = outline.Checked, OutlineWidth = (int)outlineSize.Value, OutlineColor = outlineColor,
-                X = overlay.Left, Y = overlay.Top
+                DisplayMode = (OverlayMode)mode.SelectedIndex, TextAlignment = (OverlayTextAlignment)alignment.SelectedIndex,
+                DisplayText = templateBox.Text, PanelWidth = (int)width.Value, Columns = (int)columns.Value,
+                Spacing = (int)spacing.Value, Padding = (int)padding.Value, Decimals = (int)decimals.Value,
+                RefreshInterval = (int)interval.Value, Accent = accentColor, Background = backgroundColor,
+                BackgroundOpacity = (int)opacity.Value, X = overlay.Left, Y = overlay.Top
             };
-            overlay.Style(options);
+            ApplyStyle();
+            string[] unknown = display.UnknownTokens();
+            templateStatus.Text = display.TooManyLines ? "模板最多 12 行。" : unknown.Length > 0
+                ? "原样显示未识别的占位符 " + string.Join("、", unknown.Take(3))
+                : "可用双大括号输入原样花括号，例如 {{FPS}}。";
+            columns.Enabled = options.DisplayMode == OverlayMode.Dashboard;
+            chooseAccent.Enabled = options.DisplayMode != OverlayMode.Text;
+            chooseBackground.Enabled = opacity.Enabled = !options.TextOnly || options.DisplayMode != OverlayMode.Text;
             Refresh();
         };
         Action endPicking = () => {
@@ -522,6 +544,25 @@ sealed class FrameMeter : ApplicationContext
         foreach (var checkbox in new[] { textOnly, cpu, ram, fps, lowFps, gpuLoad, dedicated, shared, ramCapacity, percent })
             checkbox.CheckedChanged += (sender, e) => preview();
         foreach (var input in labels) input.TextChanged += (sender, e) => preview();
+        mode.SelectedIndexChanged += (sender, e) => preview();
+        alignment.SelectedIndexChanged += (sender, e) => preview();
+        templateBox.TextChanged += (sender, e) => preview();
+        foreach (var number in new[] { width, columns, spacing, padding, opacity, decimals, interval })
+            number.ValueChanged += (sender, e) => preview();
+        chooseAccent.Click += (sender, e) => {
+            using (var dialog = new ColorDialog { Color = Color.FromArgb(accentColor) }) {
+                if (dialog.ShowDialog(window) != DialogResult.OK) return;
+                accentColor = dialog.Color.ToArgb();
+                preview();
+            }
+        };
+        chooseBackground.Click += (sender, e) => {
+            using (var dialog = new ColorDialog { Color = Color.FromArgb(backgroundColor) }) {
+                if (dialog.ShowDialog(window) != DialogResult.OK) return;
+                backgroundColor = dialog.Color.ToArgb();
+                preview();
+            }
+        };
         font.SelectedIndexChanged += (sender, e) => preview();
         size.ValueChanged += (sender, e) => preview();
         target.ValueChanged += (sender, e) => preview();
@@ -557,6 +598,11 @@ sealed class FrameMeter : ApplicationContext
                 return;
             }
             preview();
+            if (display.TooManyLines) {
+                window.SelectPage(1);
+                templateBox.Focus();
+                return;
+            }
             try {
                 Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath));
                 string pending = ConfigPath + ".tmp";
@@ -577,10 +623,11 @@ sealed class FrameMeter : ApplicationContext
         window.FormClosed += (sender, e) => {
             statusTimer.Dispose();
             settings = null;
+            settingsPreview = null;
             picking = false;
             if (!committed) { options = saved; overlay.Location = position; }
             overlay.Edit(false);
-            overlay.Style(options);
+            ApplyStyle();
             Refresh();
         };
         overlay.Edit(true);
@@ -614,16 +661,12 @@ sealed class FrameMeter : ApplicationContext
         return picker;
     }
 
-    static void StyleButton(Button button, bool primary)
+    static NumericUpDown NumberBox(int minimum, int maximum, int value, int increment = 1)
     {
-        button.FlatStyle = FlatStyle.Flat;
-        button.UseVisualStyleBackColor = false;
-        button.BackColor = primary ? Color.FromArgb(26, 86, 174) : Color.FromArgb(245, 248, 252);
-        button.ForeColor = primary ? Color.White : Color.FromArgb(28, 41, 58);
-        button.FlatAppearance.BorderColor = primary ? button.BackColor : Color.FromArgb(204, 216, 231);
-        button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(20, 72, 153) : Color.FromArgb(228, 238, 252);
-        button.Padding = new Padding(6, 2, 6, 2);
-        button.MinimumSize = new Size(0, 31);
+        return new NumericUpDown {
+            Minimum = minimum, Maximum = maximum, Increment = increment,
+            Value = OverlayStyle.Clamp(value, minimum, maximum)
+        };
     }
 
     static void PopulateProcesses(ComboBox field)
