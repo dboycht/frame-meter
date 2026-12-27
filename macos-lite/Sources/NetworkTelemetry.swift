@@ -17,19 +17,16 @@ struct NetworkRate {
 }
 
 struct NetworkDeltas {
-    private var previous: (time: TimeInterval, counters: [NetworkInterface: NetworkBytes])?
+    private var window = CounterWindow<[NetworkInterface: NetworkBytes]>()
 
-    mutating func reset() { previous = nil }
+    mutating func reset() { window.reset() }
 
-    mutating func sample(_ counters: [NetworkInterface: NetworkBytes], at time: TimeInterval) -> NetworkRate? {
-        let old = previous
-        previous = (time, counters)
-        guard let old, !counters.isEmpty, counters.count == old.counters.count else { return nil }
-        let elapsed = time - old.time
-        guard elapsed > 0, elapsed <= 8 else { return nil }
+    mutating func sample(_ counters: [NetworkInterface: NetworkBytes]?, at time: TimeInterval) -> NetworkRate? {
+        guard let counters, !counters.isEmpty else { reset(); return nil }
+        guard let (old, elapsed) = window.observe(counters, at: time), counters.count == old.count else { return nil }
         var down = 0.0, up = 0.0
         for (interface, current) in counters {
-            guard let before = old.counters[interface], current.received >= before.received,
+            guard let before = old[interface], current.received >= before.received,
                   current.sent >= before.sent else { return nil }
             down += Double(current.received - before.received)
             up += Double(current.sent - before.sent)
@@ -47,7 +44,7 @@ final class NetworkTelemetry {
 
     func sample(at time: TimeInterval) -> NetworkRate? {
         var list: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&list) == 0, let list else { reset(); return nil }
+        guard getifaddrs(&list) == 0, let list else { return deltas.sample(nil, at: time) }
         defer { freeifaddrs(list) }
 
         var counters = [NetworkInterface: NetworkBytes]()
@@ -63,7 +60,9 @@ final class NetworkTelemetry {
             // Restrict to Ethernet/Wi-Fi link types. IP tunnels and bridges can double-count traffic.
             guard link.sdl_type == UInt8(IFT_ETHER) || link.sdl_type == Self.ieee80211 else { continue }
             let key = NetworkInterface(index: Int32(link.sdl_index), name: String(cString: name))
-            if let value = readCounters(key.index) { counters[key] = value }
+            // An incomplete total is unknown, even if the same interface fails twice in a row.
+            guard let value = readCounters(key.index) else { return deltas.sample(nil, at: time) }
+            counters[key] = value
         }
         return deltas.sample(counters, at: time)
     }

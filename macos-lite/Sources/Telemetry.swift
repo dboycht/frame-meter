@@ -15,7 +15,7 @@ struct CPUTicks {
 final class Telemetry {
     private let host = mach_host_self()
     private let volume = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
-    private var lastCPU: CPUTicks?
+    private var cpuWindow = CounterWindow<CPUTicks>()
     private var lastOptionalRead: TimeInterval = -.infinity
     private var lastBatteryRead: TimeInterval = -.infinity
     private var lastSwapRead: TimeInterval = -.infinity
@@ -27,18 +27,18 @@ final class Telemetry {
     deinit { mach_port_deallocate(mach_task_self_, host) }
 
     func pause() {
-        lastCPU = nil
+        cpuWindow.reset()
         lastBatteryRead = -.infinity
         lastSwapRead = -.infinity
         network.reset()
     }
 
     func sample(optional: Bool, network enabled: Bool = false, health: Bool = false) -> Sample {
-        let cpu = cpuTicks()
-        let usage = cpu.flatMap { current in lastCPU.flatMap { current.usage(since: $0) } }
-        lastCPU = cpu
-        let memory = memoryUsage()
         let now = ProcessInfo.processInfo.systemUptime
+        let cpu = cpuTicks()
+        let previous = cpuWindow.observe(cpu, at: now)
+        let usage = cpu.flatMap { current in previous.flatMap { current.usage(since: $0.0) } }
+        let memory = memoryUsage()
         if (optional || health) && now - lastBatteryRead >= 5 {
             battery = batteryReading()
             lastBatteryRead = now

@@ -19,6 +19,14 @@ enum NativeTests {
         let after = CPUTicks(user: 1, system: 12, idle: 106, nice: 0)
         precondition(after.usage(since: before) == 0.5)
         precondition(after.usage(since: after) == nil)
+        var cpuWindow = CounterWindow<CPUTicks>()
+        precondition(cpuWindow.observe(before, at: 1) == nil)
+        precondition(cpuWindow.observe(after, at: 1.001) == nil)
+        precondition(cpuWindow.observe(after, at: 2).map { after.usage(since: $0.0) } == .some(0.5))
+        precondition(cpuWindow.observe(before, at: 12) == nil)
+        precondition(cpuWindow.observe(after, at: 13)?.1 == 1)
+        cpuWindow.reset()
+        precondition(cpuWindow.observe(after, at: 14) == nil)
 
         let sample = Sample(cpu: 0.44, memoryUsed: 4_294_967_296, memoryTotal: 8_589_934_592)
         var preferences = Preferences()
@@ -226,6 +234,19 @@ enum NativeTests {
         precondition(deltas.sample([other: NetworkBytes(received: 10100, sent: 600)], at: 25) == nil)
         deltas.reset()
         precondition(deltas.sample([other: NetworkBytes(received: 100, sent: 77)], at: 26) == nil)
+        let quiet = [other: NetworkBytes(received: 100, sent: 77)]
+        let anomalous = [other: NetworkBytes(received: 9_000, sent: 3_000)]
+        precondition(deltas.sample(anomalous, at: 26) == nil)
+        precondition(deltas.sample(anomalous, at: 25.5) == nil)
+        precondition(deltas.sample(anomalous, at: 26.001) == nil)
+        let idle = deltas.sample(quiet, at: 27)
+        precondition(idle?.download == 0 && idle?.upload == 0)
+        precondition(deltas.sample(nil, at: 28) == nil)
+        precondition(deltas.sample(nil, at: 29) == nil)
+        precondition(deltas.sample(quiet, at: 30) == nil)
+        precondition(deltas.sample(quiet, at: 32)?.download == 0)
+        precondition(deltas.sample(anomalous, at: 41) == nil)
+        precondition(deltas.sample(anomalous, at: 42)?.upload == 0)
 
         let history = TrendHistory(length: 3)
         for index in 0..<12 { history.append(Sample(download: Double(index))) }
@@ -233,10 +254,15 @@ enum NativeTests {
         precondition(history.revision == 12 && history.length == 10 && series.count == 10)
         precondition(series[0] == 2 && series[series.count - 1] == 11)
         precondition(history.series(for: .ram)?[0] == nil)
+        history.append(Sample())
+        history.append(Sample(download: 0))
+        precondition(series[series.count - 2] == nil && series[series.count - 1] == 0)
         var preferences = Preferences()
         preferences.template = "↑ {up} · ↓ {down}"
         let rows = Template.rows(preferences, sample: Sample(download: 4096, upload: 1024))
         precondition(rows.first?.text == "↑ 1.0 KiB/s · ↓ 4.0 KiB/s" && rows.first?.trend == .upload)
+        precondition(Template.rows(preferences, sample: Sample(download: 0)).first?.text == "↑ — · ↓ 0 B/s")
+        print("Counter window tests passed: gap, duplicate time, backward time, incomplete read, and measured zero.")
     }
 
     static func benchmark() {
