@@ -432,6 +432,8 @@ sealed class FrameMeter : ApplicationContext
         }
         if (options.ShowCaptureTarget || display.Uses("target"))
             metrics.CaptureTarget = selection.Mode == CaptureMode.Manual ? capture.ActiveExecutable : captureExecutable;
+        if (display.Uses("targetTitle"))
+            metrics.CaptureWindowTitle = WindowProcessMap.ReadTitle(selection.Current);
         if ((selection.Mode == CaptureMode.Manual || activeProcesses != null) &&
             (options.Fps || readLow || display.Uses("fps", "fps_number", "fps_percent"))) {
             metrics.Fps = capture.Read(readLow, out metrics.Low, activeProcesses);

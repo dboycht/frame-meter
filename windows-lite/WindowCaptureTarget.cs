@@ -59,6 +59,7 @@ internal sealed class WindowProcessMap
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextLength(IntPtr window);
     [DllImport("kernel32.dll")] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint process);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32First(IntPtr snapshot, ref ProcessEntry entry);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32Next(IntPtr snapshot, ref ProcessEntry entry);
@@ -106,9 +107,17 @@ internal sealed class WindowProcessMap
 
     internal static string Title(WindowTarget window)
     {
-        var text = new StringBuilder(120);
-        GetWindowText(window.Handle, text, text.Capacity);
-        return text.Length > 0 ? text.ToString() : "PID " + window.Pid;
+        return ReadTitle(window) ?? "PID " + window.Pid;
+    }
+
+    internal static string ReadTitle(WindowTarget window)
+    {
+        if (window.IsEmpty) return null;
+        int length = GetWindowTextLength(window.Handle);
+        if (length == 0) return null;
+
+        var text = new StringBuilder(length + 1);
+        return GetWindowText(window.Handle, text, text.Capacity) > 0 ? text.ToString() : null;
     }
 
     internal static string ExecutableName(uint pid)

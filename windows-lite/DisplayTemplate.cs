@@ -28,6 +28,7 @@ internal sealed class LiveMetrics
 {
     internal string CapturedApplication;
     internal string CaptureTarget;
+    internal string CaptureWindowTitle;
     internal double? Cpu, Fps, Low, Ram, Gpu;
     internal ulong? RamUsed, RamTotal, Dedicated, Shared;
 }
@@ -60,7 +61,8 @@ internal sealed class DisplayTemplate
         new Placeholder("vram", UiLanguage.Text("已用专用显存")),
         new Placeholder("shared_vram", UiLanguage.Text("已用共享显存")),
         new Placeholder("game", UiLanguage.Text("当前采集目标（窗口名或进程名）")),
-        new Placeholder("target", UiLanguage.Text("当前捕获的程序名"))
+        new Placeholder("target", UiLanguage.Text("当前捕获的程序名")),
+        new Placeholder("targetTitle", UiLanguage.Text("当前捕获的窗口标题"))
     };
     static readonly string[] MacMetrics = { "battery", "disk", "down", "up" };
     internal const string DefaultText = "CPU: {cpu} GPU: {gpu}\r\nFPS: {fps_number} 1% Low: {low}\r\nRAM: {ram} DRAM: {vram}";
@@ -127,6 +129,8 @@ internal sealed class DisplayTemplate
             { "vram", Capacity(UiLanguage.Text("显存"), data.Dedicated) },
             { "shared_vram", Capacity(UiLanguage.Text("共享显存"), data.Shared) },
             { "target", Plain("Target", string.IsNullOrEmpty(data.CaptureTarget) ? "—" : data.CaptureTarget) },
+            { "targetTitle", Plain(UiLanguage.Text("当前捕获的窗口标题"), string.IsNullOrWhiteSpace(data.CaptureWindowTitle)
+                ? "—" : data.CaptureWindowTitle) },
             { "game", Plain(UiLanguage.Text("游戏"), string.IsNullOrEmpty(data.CapturedApplication ?? options.ProcessName)
                 ? "—" : data.CapturedApplication ?? options.ProcessName) }
         };

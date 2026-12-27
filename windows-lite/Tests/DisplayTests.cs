@@ -77,6 +77,7 @@ static class DisplayTests
         CheckCaptureLifecycle();
         CheckWindowCapture();
         CheckTargetMetric();
+        CheckTargetTitle();
         CheckSettingsRecovery();
         CheckGeneralSettings();
         Console.WriteLine(checks + " cross-platform Windows Lite display checks passed.");
@@ -100,6 +101,24 @@ static class DisplayTests
         Check(!portable.Contains("old.exe") && !portable.Contains("javaw.exe") &&
             PortablePreset.Decode(Encoding.UTF8.GetBytes(portable), options, out _, out _).ShowCaptureTarget,
             "Portable presets retain the Target toggle without including local process names");
+    }
+
+    static void CheckTargetTitle()
+    {
+        var options = new Options { DisplayText = "{target} | {targetTitle}", ProcessName = "old.exe" };
+        var sample = new LiveMetrics { CaptureTarget = "javaw.exe", CaptureWindowTitle = "Minecraft {fps}" };
+        var template = new DisplayTemplate(options);
+        Check(template.UnknownTokens().Length == 0 && template.Uses("targetTitle") &&
+            template.Render(sample).Single().Text == "javaw.exe | Minecraft {fps}",
+            "Window titles work beside executables and are rendered as literal text");
+        sample.CaptureWindowTitle = " ";
+        Check(template.Render(sample).Single().Text == "javaw.exe | —",
+            "A missing window title does not resolve to an executable");
+        options.UseItems = true;
+        options.Items.Add(new DisplayItem { Template = "{targetTitle}" });
+        sample.CaptureWindowTitle = "Updated window title";
+        Check(new DisplayTemplate(options).Render(sample).Single().Text == "Updated window title",
+            "Independent items display the current window title");
     }
 
     static void CheckWindowCapture()
