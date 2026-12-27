@@ -289,7 +289,8 @@ sealed class FrameMeter : ApplicationContext
     [STAThread]
     static void Main(string[] args)
     {
-        bool restarting = args.Contains(DpiCompatibility.RestartArgument, StringComparer.Ordinal);
+        bool elevationRestart = args.Contains(StartupElevation.RestartArgument, StringComparer.Ordinal);
+        bool restarting = elevationRestart || args.Contains(DpiCompatibility.RestartArgument, StringComparer.Ordinal);
         using (var mutex = new System.Threading.Mutex(false, @"Local\FrameMeterLite")) {
             if (!CaptureInstance.TryAcquire(mutex, restarting ? 10000 : 0)) return;
             try {
@@ -299,6 +300,14 @@ sealed class FrameMeter : ApplicationContext
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
+                if (StartupElevation.ShouldOffer(StartupElevation.IsAdministrator(), elevationRestart) &&
+                    MessageBox.Show("当前以普通权限运行，游戏帧率采集可能受限。是否以管理员身份重新启动？\n\n选「否」可以继续使用。",
+                        "Frame Meter Lite · 游戏帧率采集", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                        MessageBoxDefaultButton.Button2) == DialogResult.Yes) {
+                    if (StartupElevation.TryRestart(executable, out var error)) return;
+                    if (error != null) MessageBox.Show("管理员启动失败，将以普通权限继续运行。\n" + error,
+                        "Frame Meter Lite", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
                 Application.Run(new FrameMeter());
             } finally {
                 mutex.ReleaseMutex();
@@ -337,7 +346,7 @@ sealed class FrameMeter : ApplicationContext
     {
         capture.Tick();
         if (capture.Revision != captureRevision) {
-            foreach (string key in new[] { "fps", "fps_percent", "low" }) history.Remove(key);
+            foreach (string key in new[] { "fps", "fps_number", "fps_percent", "low" }) history.Remove(key);
             captureRevision = capture.Revision;
         }
         var metrics = new LiveMetrics();
@@ -350,7 +359,7 @@ sealed class FrameMeter : ApplicationContext
             lastTotal = total;
         }
         bool readLow = options.LowFps || display.Uses("low");
-        if (options.Fps || readLow || display.Uses("fps", "fps_percent")) {
+        if (options.Fps || readLow || display.Uses("fps", "fps_number", "fps_percent")) {
             metrics.Fps = capture.Read(readLow, out metrics.Low);
         }
         if (options.Ram || options.RamCapacity || display.Uses("ram", "ram_capacity", "ram_total", "ram_used")) {
@@ -472,9 +481,12 @@ sealed class FrameMeter : ApplicationContext
         SettingsShell.StyleButton(chooseAccent, false);
         SettingsShell.StyleButton(chooseBackground, false);
         var templateBox = new TextBox { Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical,
-            Height = 140, MaxLength = DisplayTemplate.MaxTemplateLength, Text = saved.DisplayText ?? "" };
-        var token = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 134 };
-        token.Items.AddRange(DisplayTemplate.Placeholders.Select(key => (object)("{" + key + "}")).ToArray());
+            Height = 140, MaxLength = DisplayTemplate.MaxTemplateLength };
+        bool automaticTemplate = string.IsNullOrWhiteSpace(saved.DisplayText);
+        bool updatingTemplate = false;
+        templateBox.Text = automaticTemplate ? DisplayTemplate.AutomaticText(saved) : saved.DisplayText;
+        var token = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 206, DropDownWidth = 330 };
+        token.Items.AddRange(DisplayTemplate.Placeholders);
         token.SelectedIndex = 0;
         var insertToken = new Button { Text = "插入占位符", AutoSize = true };
         var example = new Button { Text = "示例", AutoSize = true };
@@ -484,13 +496,12 @@ sealed class FrameMeter : ApplicationContext
         templateActions.Controls.AddRange(new Control[] { token, insertToken, example, resetTemplate });
         var templateStatus = new Label { AutoSize = true };
         insertToken.Click += (sender, e) => {
-            string selected = (string)token.SelectedItem;
+            string selected = ((DisplayTemplate.Placeholder)token.SelectedItem).Token;
             if (templateBox.TextLength - templateBox.SelectionLength + selected.Length > DisplayTemplate.MaxTemplateLength) return;
             templateBox.SelectedText = selected;
             templateBox.Focus();
         };
         example.Click += (sender, e) => templateBox.Text = DisplayTemplate.Example;
-        resetTemplate.Click += (sender, e) => templateBox.Clear();
 
         var fields = window.Page("浮窗外观");
         Action<string, Control> row = (name, control) => SettingsShell.Row(fields, name, control);
@@ -510,7 +521,7 @@ sealed class FrameMeter : ApplicationContext
         row("底色不透明度 %", opacity);
 
         fields = window.Page("显示编辑器");
-        row("", new Label { Text = "每行定义一个显示项。留空时按「监控指标」自动显示。", AutoSize = true });
+        row("", new Label { Text = "每行定义一个显示项。自动模板随「监控指标」更新，编辑后变为自定义。", AutoSize = true });
         row("", templateBox);
         row("", templateActions);
         row("", templateStatus);
@@ -562,7 +573,7 @@ sealed class FrameMeter : ApplicationContext
                 FontSize = (int)size.Value, Text = color,
                 TextOutline = outline.Checked, OutlineWidth = (int)outlineSize.Value, OutlineColor = outlineColor,
                 DisplayMode = (OverlayMode)mode.SelectedIndex, TextAlignment = (OverlayTextAlignment)alignment.SelectedIndex,
-                DisplayText = templateBox.Text, PanelWidth = (int)width.Value, Columns = (int)columns.Value,
+                DisplayText = automaticTemplate ? "" : templateBox.Text, PanelWidth = (int)width.Value, Columns = (int)columns.Value,
                 Spacing = (int)spacing.Value, Padding = (int)padding.Value, Decimals = (int)decimals.Value,
                 RefreshInterval = (int)interval.Value, Accent = accentColor, Background = backgroundColor,
                 BackgroundOpacity = (int)opacity.Value, X = overlay.Left, Y = overlay.Top,
@@ -571,17 +582,27 @@ sealed class FrameMeter : ApplicationContext
                 ForeignMetrics = portableFields.ForeignMetrics, PortableHistory = portableFields.PortableHistory,
                 PortableHistoryLength = portableFields.PortableHistoryLength
             };
+            if (automaticTemplate) {
+                string text = DisplayTemplate.AutomaticText(options);
+                if (templateBox.Text != text) {
+                    updatingTemplate = true;
+                    try { templateBox.Text = text; }
+                    finally { updatingTemplate = false; }
+                }
+            }
             ApplyStyle();
             string[] unknown = display.UnknownTokens();
             templateStatus.Text = display.TooManyLines ? "模板最多 12 行。" : unknown.Length > 0
                 ? "本机不可用的占位符 " + string.Join("、", unknown.Take(3))
-                : "可用双大括号输入原样花括号，例如 {{FPS}}。";
+                : automaticTemplate ? "当前为自动模板。"
+                : "当前为自定义模板。可用双大括号输入原样花括号，例如 {{FPS}}。";
             columns.Enabled = !options.UseItems && options.DisplayMode == OverlayMode.Dashboard;
             itemColumns.Enabled = options.UseItems;
             chooseAccent.Enabled = options.UseItems || options.DisplayMode != OverlayMode.Text;
             chooseBackground.Enabled = opacity.Enabled = !options.TextOnly || options.UseItems || options.DisplayMode != OverlayMode.Text;
             Refresh();
         };
+        resetTemplate.Click += (sender, e) => { automaticTemplate = true; preview(); };
         itemSettings.Changed += preview;
         presetSettings.Capture = () => {
             preview();
@@ -610,7 +631,8 @@ sealed class FrameMeter : ApplicationContext
                 outline.Checked = profile.TextOutline;
                 outlineColor = profile.OutlineColor;
                 outlineSize.Value = OverlayStyle.Clamp(profile.OutlineWidth, 1, 6);
-                templateBox.Text = profile.DisplayText ?? "";
+                automaticTemplate = string.IsNullOrWhiteSpace(profile.DisplayText);
+                templateBox.Text = automaticTemplate ? DisplayTemplate.AutomaticText(profile) : profile.DisplayText;
                 mode.SelectedIndex = OverlayStyle.Clamp((int)profile.DisplayMode, 0, 2);
                 alignment.SelectedIndex = OverlayStyle.Clamp((int)profile.TextAlignment, 0, 2);
                 width.Value = OverlayStyle.Clamp(profile.PanelWidth, 156, 640);
@@ -657,7 +679,11 @@ sealed class FrameMeter : ApplicationContext
         mode.SelectedIndexChanged += (sender, e) => preview();
         itemColumns.SelectedIndexChanged += (sender, e) => preview();
         alignment.SelectedIndexChanged += (sender, e) => preview();
-        templateBox.TextChanged += (sender, e) => preview();
+        templateBox.TextChanged += (sender, e) => {
+            if (updatingTemplate || applyingPreset) return;
+            automaticTemplate = false;
+            preview();
+        };
         foreach (var number in new[] { width, columns, spacing, padding, opacity, decimals, interval })
             number.ValueChanged += (sender, e) => preview();
         chooseAccent.Click += (sender, e) => {

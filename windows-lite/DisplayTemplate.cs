@@ -35,9 +35,29 @@ internal sealed class DisplayTemplate
     internal const int MaxTemplateLength = 1200;
     internal const int MaxRows = 12;
     static readonly Regex Tokens = new Regex(@"\{\{|\}\}|\{([a-zA-Z][a-zA-Z0-9_]*)\}", RegexOptions.Compiled);
-    internal static readonly string[] Placeholders = {
-        "fps", "fps_percent", "fps_target", "low", "cpu", "gpu", "ram", "ram_used", "ram_total",
-        "ram_capacity", "vram", "shared_vram", "game"
+    internal sealed class Placeholder
+    {
+        internal readonly string Key;
+        readonly string description;
+        internal string Token { get { return "{" + Key + "}"; } }
+        internal Placeholder(string key, string description) { Key = key; this.description = description; }
+        public override string ToString() { return Token + "  " + description; }
+    }
+    internal static readonly Placeholder[] Placeholders = {
+        new Placeholder("fps", "实时帧率（带 FPS 单位）"),
+        new Placeholder("fps_number", "实时帧率（仅数字）"),
+        new Placeholder("fps_percent", "实时帧率占目标帧率的比例"),
+        new Placeholder("fps_target", "设定的目标帧率"),
+        new Placeholder("low", "最慢 1% 帧换算的帧率"),
+        new Placeholder("cpu", "系统 CPU 使用率"),
+        new Placeholder("gpu", "GPU 使用率"),
+        new Placeholder("ram", "系统内存使用率"),
+        new Placeholder("ram_used", "已用系统内存"),
+        new Placeholder("ram_total", "物理内存总量"),
+        new Placeholder("ram_capacity", "已用系统内存 / 总量"),
+        new Placeholder("vram", "已用专用显存"),
+        new Placeholder("shared_vram", "已用共享显存"),
+        new Placeholder("game", "当前采集的游戏进程名")
     };
     static readonly string[] MacMetrics = { "battery", "disk", "down", "up" };
     internal const string Example = "FPS {fps} · 1% Low {low}\nGPU {gpu} · CPU {cpu}\n显存 {vram} · 内存 {ram}";
@@ -64,7 +84,7 @@ internal sealed class DisplayTemplate
     internal bool Uses(params string[] keys) { return keys.Any(used.Contains); }
 
     internal string[] UnknownTokens() {
-        return used.Except(Placeholders, StringComparer.OrdinalIgnoreCase).OrderBy(key => key).ToArray();
+        return used.Except(Placeholders.Select(item => item.Key), StringComparer.OrdinalIgnoreCase).OrderBy(key => key).ToArray();
     }
 
     internal bool TooManyLines {
@@ -80,6 +100,7 @@ internal sealed class DisplayTemplate
         var values = new Dictionary<string, OverlayRow>(StringComparer.OrdinalIgnoreCase) {
             { "cpu", Numeric(options.CpuLabel, data.Cpu, "%", 100) },
             { "fps", Numeric(options.FpsLabel, data.Fps, " FPS", target) },
+            { "fps_number", Numeric(options.FpsLabel, data.Fps, "", target) },
             { "fps_percent", Numeric(options.FpsLabel, data.Fps * 100 / target, "%", 100) },
             { "fps_target", new OverlayRow { Label = "目标帧率", Value = Number(target, " FPS"), Numeric = true, Raw = target } },
             { "low", Numeric("1% Low", data.Low, " FPS", target) },
@@ -136,21 +157,37 @@ internal sealed class DisplayTemplate
             return result;
         }
 
-        if (options.Cpu) result.Add(values["cpu"]);
-        if (options.Fps) {
-            var fps = values[options.FpsPercent ? "fps_percent" : "fps"];
-            if (!options.FpsPercent && fps.Proportion.HasValue) fps.Value = Number(data.Fps, "");
-            result.Add(fps);
-        }
-        if (options.LowFps) result.Add(values["low"]);
-        if (options.Ram) result.Add(values["ram"]);
-        if (options.RamCapacity) result.Add(values["ram_capacity"]);
-        if (options.Gpu) result.Add(values["gpu"]);
-        if (options.DedicatedGpuMemory) result.Add(values["vram"]);
-        if (options.SharedGpuMemory) result.Add(values["shared_vram"]);
+        foreach (var item in AutomaticItems(options)) result.Add(values[item.Key]);
         foreach (string key in options.ForeignMetrics ?? new string[0])
             result.Add(Plain(key, "—"));
         return result;
+    }
+
+    static KeyValuePair<string, string> Item(string key, string label)
+    {
+        return new KeyValuePair<string, string>(key, label ?? "");
+    }
+
+    static IEnumerable<KeyValuePair<string, string>> AutomaticItems(DisplayProfile options)
+    {
+        if (options.Cpu) yield return Item("cpu", options.CpuLabel);
+        if (options.Fps) yield return Item(options.FpsPercent ? "fps_percent" : "fps_number", options.FpsLabel);
+        if (options.LowFps) yield return Item("low", "1% Low");
+        if (options.Ram) yield return Item("ram", options.RamLabel);
+        if (options.RamCapacity) yield return Item("ram_capacity", "内存容量");
+        if (options.Gpu) yield return Item("gpu", "GPU");
+        if (options.DedicatedGpuMemory) yield return Item("vram", "显存");
+        if (options.SharedGpuMemory) yield return Item("shared_vram", "共享显存");
+    }
+
+    internal static string AutomaticText(DisplayProfile options)
+    {
+        var lines = AutomaticItems(options).Select(item => {
+            string label = item.Value.Replace("{", "{{").Replace("}", "}}");
+            return (label.Length == 0 ? "" : label + ": ") + "{" + item.Key + "}";
+        });
+        return string.Join(Environment.NewLine, lines.Concat((options.ForeignMetrics ?? new string[0])
+            .Select(key => key + ": —")).Take(MaxRows));
     }
 
     OverlayRow Numeric(string label, double? value, string unit, double maximum)

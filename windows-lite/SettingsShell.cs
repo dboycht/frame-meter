@@ -111,11 +111,16 @@ internal sealed class SettingsShell : Form
         previewPane.Controls.Add(previewHelp);
         previewPane.Controls.Add(previewTitle);
 
-        var brand = new Panel { Width = 136, Height = 43, Margin = new Padding(0, 0, 0, 14) };
+        var brand = new Panel { Width = 136, Height = 48, Margin = new Padding(0, 0, 0, 14) };
         var mark = new PictureBox { Image = icon.ToBitmap(), Size = new Size(28, 28),
             SizeMode = PictureBoxSizeMode.Zoom, Location = new Point(3, 3) };
         brand.Controls.Add(mark);
-        brand.Controls.Add(new Label { Text = "Frame Meter Lite", Location = new Point(36, 8), AutoSize = true });
+        brand.Controls.Add(new Label {
+            Text = "Frame\r\nMeter Lite", AccessibleName = "Frame Meter Lite",
+            Location = new Point(36, 1), Size = new Size(100, 45),
+            Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right | AnchorStyles.Bottom,
+            TextAlign = ContentAlignment.MiddleLeft
+        });
         sidebar.Controls.Add(brand);
         Disposed += (sender, args) => { mark.Image.Dispose(); titleFont.Dispose(); bodyFont.Dispose(); };
 

@@ -182,7 +182,7 @@ struct Template {
     static let maxLines = 10
     static let tokens = ["cpu", "ram", "ram_used", "ram_total", "ram_capacity", "battery", "disk", "down", "up",
                          "thermal", "swap", "power"]
-    static let windowsNumeric = ["fps", "fps_percent", "fps_target", "low", "gpu", "vram", "shared_vram"]
+    static let windowsNumeric = ["fps", "fps_number", "fps_percent", "fps_target", "low", "gpu", "vram", "shared_vram"]
     private static let statusTokens: Set<String> = ["game", "thermal", "power"]
     static let example = "CPU {cpu} · 内存 {ram}\n已用 {ram_used} ／ {ram_total}"
     private static let pattern = try! NSRegularExpression(pattern: #"\{\{|\}\}|\{([a-zA-Z][a-zA-Z0-9_]*)\}"#)

@@ -73,9 +73,38 @@ static class DisplayTests
         }
         CheckPortablePreset();
         CheckItemGrid();
+        CheckAutomaticTemplateAndElevation();
         CheckCaptureLifecycle();
         CheckSettingsRecovery();
         Console.WriteLine(checks + " cross-platform Windows Lite display checks passed.");
+    }
+
+    static void CheckAutomaticTemplateAndElevation()
+    {
+        var defaults = new Options();
+        string expected = string.Join(Environment.NewLine, new[] { "CPU: {cpu}", "FPS: {fps_number}", "内存: {ram}" });
+        Check(DisplayTemplate.AutomaticText(defaults) == expected && defaults.DisplayText == "",
+            "Opening the editor shows the automatic template without saving it as custom");
+        defaults.LowFps = defaults.RamCapacity = defaults.Gpu = defaults.DedicatedGpuMemory = true;
+        defaults.CpuLabel = "CPU {all}";
+        var live = new LiveMetrics { Cpu = 52, Ram = 60, Fps = 90, Low = 30, Gpu = 12, Dedicated = 2UL << 30 };
+        var automatic = new DisplayTemplate(defaults).Render(live);
+        defaults.DisplayText = DisplayTemplate.AutomaticText(defaults);
+        var expanded = new DisplayTemplate(defaults).Render(live);
+        Check(automatic.Select(row => row.Text).SequenceEqual(expanded.Select(row => row.Text)),
+            "Generated template reproduces automatic labels, units, order and missing values");
+        defaults.FpsPercent = true;
+        defaults.Cpu = false;
+        Check(DisplayTemplate.AutomaticText(defaults).StartsWith("FPS: {fps_percent}"),
+            "Automatic template follows indicator and FPS format changes");
+        Check(DisplayTemplate.Placeholders.All(item => item.ToString().Length > item.Token.Length),
+            "Every placeholder has a description distinct from the inserted token");
+        Check(StartupElevation.ShouldOffer(false, false) && !StartupElevation.ShouldOffer(true, false) &&
+            !StartupElevation.ShouldOffer(false, true), "Offer elevation only on an ordinary non-administrator start");
+        var command = StartupElevation.RestartCommand(Path.Combine(Path.GetTempPath(), "Frame Meter Lite.exe"));
+        Check(command.UseShellExecute && command.Verb == "runas" &&
+            command.Arguments == StartupElevation.RestartArgument &&
+            command.FileName.EndsWith("Frame Meter Lite.exe"), "Elevation uses the Windows prompt and the current executable");
     }
 
     static void CheckItemGrid()

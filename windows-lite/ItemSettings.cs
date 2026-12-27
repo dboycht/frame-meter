@@ -24,12 +24,12 @@ internal sealed class ItemSettings
     {
         appearance.Items.AddRange(new object[] { "文字", "条形", "仪表盘", "趋势" });
         rule.Items.AddRange(new object[] { "关闭提醒", "达到或超过阈值", "等于或低于阈值" });
-        var tokens = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
-        tokens.Items.AddRange(DisplayTemplate.Placeholders.Select(key => (object)("{" + key + "}")).ToArray());
+        var tokens = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 206, DropDownWidth = 330 };
+        tokens.Items.AddRange(DisplayTemplate.Placeholders);
         tokens.SelectedIndex = 0;
         var insert = Button("插入占位符", () => {
             if (Current == null) return;
-            string token = tokens.Text;
+            string token = ((DisplayTemplate.Placeholder)tokens.SelectedItem).Token;
             if (template.TextLength - template.SelectionLength + token.Length > template.MaxLength) return;
             template.SelectedText = token;
             template.Focus();
