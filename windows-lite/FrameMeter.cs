@@ -484,7 +484,7 @@ sealed class FrameMeter : ApplicationContext
             Height = 140, MaxLength = DisplayTemplate.MaxTemplateLength };
         bool automaticTemplate = string.IsNullOrWhiteSpace(saved.DisplayText);
         bool updatingTemplate = false;
-        templateBox.Text = automaticTemplate ? DisplayTemplate.AutomaticText(saved) : saved.DisplayText;
+        templateBox.Text = DisplayTemplate.EditorText(automaticTemplate ? DisplayTemplate.AutomaticText(saved) : saved.DisplayText);
         var token = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 206, DropDownWidth = 330 };
         token.Items.AddRange(DisplayTemplate.Placeholders);
         token.SelectedIndex = 0;
@@ -582,7 +582,7 @@ sealed class FrameMeter : ApplicationContext
                 PortableHistoryLength = portableFields.PortableHistoryLength
             };
             if (automaticTemplate) {
-                string text = DisplayTemplate.AutomaticText(options);
+                string text = DisplayTemplate.EditorText(DisplayTemplate.AutomaticText(options));
                 if (templateBox.Text != text) {
                     updatingTemplate = true;
                     try { templateBox.Text = text; }
@@ -640,7 +640,7 @@ sealed class FrameMeter : ApplicationContext
                 outlineColor = profile.OutlineColor;
                 outlineSize.Value = OverlayStyle.Clamp(profile.OutlineWidth, 1, 6);
                 automaticTemplate = string.IsNullOrWhiteSpace(profile.DisplayText);
-                templateBox.Text = automaticTemplate ? DisplayTemplate.AutomaticText(profile) : profile.DisplayText;
+                templateBox.Text = DisplayTemplate.EditorText(automaticTemplate ? DisplayTemplate.AutomaticText(profile) : profile.DisplayText);
                 mode.SelectedIndex = OverlayStyle.Clamp((int)profile.DisplayMode, 0, 2);
                 alignment.SelectedIndex = OverlayStyle.Clamp((int)profile.TextAlignment, 0, 2);
                 width.Value = OverlayStyle.Clamp(profile.PanelWidth, 156, 640);

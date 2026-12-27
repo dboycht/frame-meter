@@ -111,7 +111,7 @@ internal static class PortablePreset
                 foreach (string metric in MetricNames.Where((_, index) => enabled[index])
                     .Concat(profile.ForeignMetrics ?? new string[0]).Distinct()) Text(writer, "item", metric);
                 writer.WriteEndElement();
-                Text(writer, "template", (profile.DisplayText ?? "").Replace("\r\n", "\n").Replace('\r', '\n'));
+                Text(writer, "template", DisplayTemplate.NormalizeLineEndings(profile.DisplayText));
                 Text(writer, "fontFamily", profile.FontName ?? "");
                 Text(writer, "textColor", Hex(profile.Text)); Text(writer, "accentColor", Hex(profile.Accent));
                 Text(writer, "backgroundColor", Hex(profile.Background));

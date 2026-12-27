@@ -73,7 +73,7 @@ internal sealed class DisplayTemplate
         items = options.HasIndependentItems ? DisplayProfile.CopyItems(options.Items) : null;
         string input = options.DisplayText ?? "";
         if (input.Length > MaxTemplateLength) input = input.Substring(0, MaxTemplateLength);
-        lines = input.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n').Take(MaxRows).ToArray();
+        lines = NormalizeLineEndings(input).Split('\n').Take(MaxRows).ToArray();
         foreach (string line in items == null ? (IEnumerable<string>)lines : items.Select(item => item.Template)) {
             foreach (Match token in Tokens.Matches(line)) {
                 if (token.Groups[1].Success) used.Add(token.Groups[1].Value);
@@ -88,8 +88,19 @@ internal sealed class DisplayTemplate
     }
 
     internal bool TooManyLines {
-        get { return items == null && (options.DisplayText ?? "").Replace("\r\n", "\n")
-                .Count(character => character == '\n' || character == '\r') >= MaxRows; }
+        get { return items == null && NormalizeLineEndings(options.DisplayText)
+                .Count(character => character == '\n') >= MaxRows; }
+    }
+
+    internal static string NormalizeLineEndings(string text)
+    {
+        return (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n');
+    }
+
+    internal static string EditorText(string text)
+    {
+        // WinForms EDIT needs CRLF even when XML or a portable preset supplies LF.
+        return NormalizeLineEndings(text).Replace("\n", "\r\n");
     }
 
     internal IList<OverlayRow> Render(LiveMetrics data, IDictionary<string, MetricHistory> history = null,

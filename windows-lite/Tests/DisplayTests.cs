@@ -141,6 +141,16 @@ static class DisplayTests
             var legacy = store.Load(out warning);
             Check(warning == null && legacy.DisplayText == "" && legacy.CpuLabel == "Legacy",
                 "Existing options with an automatic template retain the previous behavior");
+            File.WriteAllText(path, "<Options><DisplayText>CPU: {cpu}\nFPS: {fps_number}\nRAM: {ram}</DisplayText></Options>");
+            var reopened = store.Load(out warning);
+            string editorText = DisplayTemplate.EditorText(reopened.DisplayText);
+            Check(reopened.DisplayText == "CPU: {cpu}\nFPS: {fps_number}\nRAM: {ram}" &&
+                editorText == "CPU: {cpu}\r\nFPS: {fps_number}\r\nRAM: {ram}",
+                "Reopened XML with LF displays explicit Windows line breaks");
+            reopened.DisplayText = editorText;
+            Check(new DisplayTemplate(reopened).Render(new LiveMetrics()).Count == 3 &&
+                DisplayTemplate.EditorText("one\r\ntwo\rthree\nfour\n") == "one\r\ntwo\r\nthree\r\nfour\r\n",
+                "Formatting for the editor leaves rendered rows and trailing line breaks intact");
             var settings = new Options { FontSize = 24, X = 40, UseItems = true, ItemColumns = 4 };
             var fallback = new DisplayTemplate(settings).Render(new LiveMetrics { Cpu = 45 });
             Check(fallback.Any(row => row.Text == "CPU: 45%") && !settings.Snapshot().UseItems,
@@ -292,6 +302,8 @@ static class DisplayTests
         Check(staged.TextOutline == saved.TextOutline && staged.Items.Count == 4 && !saved.UseItems, "Import stages a separate draft");
         Check(staged.ItemColumns == 3 && staged.Snapshot().ItemColumns == 3 && saved.ItemColumns == null,
             "Imported item columns stay in the staged preset");
+        Check(DisplayTemplate.EditorText(staged.DisplayText) == "CPU {cpu}\r\nRAM {ram}",
+            "Imported JSON line endings are displayed as separate lines in the editor");
         var preview = new Options { ProcessName = saved.ProcessName, X = saved.X, RefreshInterval = saved.RefreshInterval };
         staged.CopyInto(preview);
         var rows = new DisplayTemplate(preview).Render(new LiveMetrics { Cpu = 85, Fps = 120 });
