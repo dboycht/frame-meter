@@ -52,6 +52,7 @@ public class DisplayProfile
     public int Accent = Color.FromArgb(185, 246, 110).ToArgb();
     public int Background = Color.FromArgb(27, 31, 38).ToArgb(), BackgroundOpacity = 92;
     public bool UseItems;
+    public int? ItemColumns;
     public List<DisplayItem> Items = new List<DisplayItem>();
     internal bool HasIndependentItems { get { return UseItems && Items != null && Items.Exists(item => item != null); } }
     public string[] ForeignMetrics = new string[0];
@@ -85,6 +86,7 @@ public class DisplayProfile
         target.PanelWidth = PanelWidth; target.Columns = Columns; target.Spacing = Spacing; target.Padding = Padding;
         target.Decimals = Decimals; target.Accent = Accent; target.Background = Background; target.BackgroundOpacity = BackgroundOpacity;
         target.UseItems = HasIndependentItems; target.Items = CopyItems(Items);
+        target.ItemColumns = ItemColumns;
         target.ForeignMetrics = (string[])(ForeignMetrics ?? new string[0]).Clone();
         target.PortableHistory = PortableHistory;
         target.PortableHistoryLength = PortableHistoryLength;

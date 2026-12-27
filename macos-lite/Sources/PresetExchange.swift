@@ -38,6 +38,7 @@ enum PresetExchange {
         var showHistory: Bool?
         var historyLength: Int?
         var useDisplayItems: Bool?
+        var itemColumns: Int?
         var displayItems: [DisplayItem]?
 
         init(_ preferences: Preferences) {
@@ -66,6 +67,7 @@ enum PresetExchange {
             showHistory = value.showHistory
             historyLength = value.historyLength
             useDisplayItems = value.useDisplayItems
+            itemColumns = value.itemColumns
             displayItems = value.displayItems
         }
 
@@ -79,6 +81,7 @@ enum PresetExchange {
             (1...4).contains(columns) && (0...24).contains(spacing) && (10...120).contains(historyLength ?? 30) &&
             (displayItems?.count ?? 0) <= DisplayItem.maxItems &&
             (useDisplayItems != true || !(displayItems ?? []).isEmpty) &&
+            (1...4).contains(itemColumns ?? 1) &&
             (displayItems ?? []).allSatisfy { $0 == $0.normalized() }
         }
 
@@ -111,6 +114,7 @@ enum PresetExchange {
             next.showHistory = showHistory
             next.historyLength = historyLength
             next.useDisplayItems = useDisplayItems
+            next.itemColumns = itemColumns
             next.displayItems = displayItems
             next.foreignMetrics = unknown.isEmpty ? nil : Array(Set(unknown)).sorted()
             return (next.normalized(), Array(Set(unknown)).sorted())
@@ -121,7 +125,7 @@ enum PresetExchange {
     private static let displayKeys: Set<String> = [
         "mode", "metrics", "template", "fontFamily", "textColor", "accentColor", "backgroundColor",
         "fontSize", "opacity", "width", "columns", "spacing", "transparent",
-        "showHistory", "historyLength", "useDisplayItems", "displayItems"
+        "showHistory", "historyLength", "useDisplayItems", "itemColumns", "displayItems"
     ]
     private static let itemKeys: Set<String> = ["template", "style", "color", "alertColor", "rule", "threshold"]
 

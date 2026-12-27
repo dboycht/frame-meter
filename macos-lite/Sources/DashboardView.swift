@@ -27,12 +27,14 @@ private struct DashboardLayout {
     let textHeight: CGFloat
     let spacing: CGFloat
     let trendHeight: CGFloat
+    let headerHeight: CGFloat
     let padding: CGFloat = 10
     let size: NSSize
 
     init(preferences: Preferences, rows: [DisplayRow], editing: Bool) {
         self.preferences = preferences
-        let displayRows = editing ? [DisplayRow(label: "", value: "拖动浮窗", fraction: nil)] + rows : rows
+        let independent = preferences.useDisplayItems == true
+        let displayRows = editing && !independent ? [DisplayRow(label: "", value: "拖动浮窗", fraction: nil)] + rows : rows
         self.rows = displayRows
         let pointSize = CGFloat(preferences.fontSize)
         let face = NSFontManager.shared.font(withFamily: preferences.fontFamily, traits: [], weight: 5, size: pointSize)
@@ -40,22 +42,24 @@ private struct DashboardLayout {
         font = face
         spacing = CGFloat(preferences.spacing)
         trendHeight = preferences.showHistory == true && displayRows.contains(where: { $0.trend != nil }) ? 19 : 0
-        let rowLength = editing ? rows.count + 1 : rows.count
-        let independent = preferences.useDisplayItems == true
-        let columnCount = independent || preferences.mode == .dashboard ? max(1, min(preferences.columns, rowLength)) : 1
+        let rowLength = displayRows.count
+        let preferredColumns = independent ? preferences.itemColumns ?? preferences.columns : preferences.columns
+        let columnCount = independent || preferences.mode == .dashboard ? max(1, min(preferredColumns, rowLength)) : 1
         columns = columnCount
         let width = CGFloat(preferences.width)
         let lineHeight = ceil(font.ascender - font.descender + 3)
         textHeight = lineHeight
+        headerHeight = independent && editing ? lineHeight + (rows.isEmpty ? 0 : spacing) : 0
         if independent || preferences.mode == .dashboard {
-            cellWidth = max(45, (width - spacing * CGFloat(columnCount - 1)) / CGFloat(columnCount))
+            let minimum: CGFloat = independent && preferences.itemColumns != nil ? 1 : 45
+            cellWidth = max(minimum, (width - spacing * CGFloat(columnCount - 1)) / CGFloat(columnCount))
         } else if preferences.mode == .text {
             let widthUsed = displayRows.map { ($0.text as NSString).size(withAttributes: [.font: face]).width }.max() ?? 0
             cellWidth = min(width, max(1, ceil(widthUsed)))
         } else {
             cellWidth = width
         }
-        let rowCount = max(1, (rowLength + columnCount - 1) / columnCount)
+        let rowCount = (rowLength + columnCount - 1) / columnCount
         let historySpace = trendHeight
         let heights = (0..<rowCount).map { index in
             displayRows.dropFirst(index * columnCount).prefix(columnCount).map { row in
@@ -65,7 +69,7 @@ private struct DashboardLayout {
         }
         rowHeights = heights
         size = NSSize(width: padding * 2 + cellWidth * CGFloat(columnCount) + spacing * CGFloat(columnCount - 1),
-                      height: padding * 2 + heights.reduce(0, +) + spacing * CGFloat(rowCount - 1))
+                      height: padding * 2 + headerHeight + heights.reduce(0, +) + spacing * CGFloat(max(0, rowCount - 1)))
     }
 
     private static func style(for row: DisplayRow, preferences: Preferences) -> ItemStyle {
@@ -87,17 +91,21 @@ private struct DashboardLayout {
     }
 
     func draw(showBackground: Bool, history: TrendHistory?) {
-        guard !rows.isEmpty else { return }
+        guard !rows.isEmpty || headerHeight > 0 else { return }
         let base = NSColor(hex: preferences.backgroundColor)
         let alpha = CGFloat(preferences.opacity) / 100
         if showBackground {
             rounded(NSRect(origin: .zero, size: size), radius: 14, color: base.withAlphaComponent(alpha))
         }
+        if headerHeight > 0 {
+            ("拖动浮窗" as NSString).draw(in: NSRect(x: padding, y: padding, width: size.width - padding * 2, height: textHeight),
+                withAttributes: [.font: font, .foregroundColor: NSColor(hex: preferences.textColor)])
+        }
 
         for (index, row) in rows.enumerated() {
             let x = padding + CGFloat(index % columns) * (cellWidth + spacing)
             let line = index / columns
-            let y = padding + rowHeights.prefix(line).reduce(0, +) + CGFloat(line) * spacing
+            let y = padding + headerHeight + rowHeights.prefix(line).reduce(0, +) + CGFloat(line) * spacing
             let style = Self.style(for: row, preferences: preferences)
             let independent = preferences.useDisplayItems == true
             let historySpace: CGFloat = independent ? (style == .trend ? 23 : 0) : trendHeight

@@ -63,6 +63,7 @@ struct Preferences: Codable, Equatable {
     var historyLength: Int?
     var presets: [UserPreset]?
     var useDisplayItems: Bool?
+    var itemColumns: Int?
     var displayItems: [DisplayItem]?
     var foreignMetrics: [String]?
 
@@ -75,6 +76,7 @@ struct Preferences: Codable, Equatable {
         value.width = min(560, max(185, width))
         value.opacity = min(100, max(20, opacity))
         value.columns = min(3, max(1, columns))
+        value.itemColumns = itemColumns.map { min(4, max(1, $0)) }
         value.spacing = min(24, max(2, spacing))
         value.refreshMilliseconds = min(3000, max(500, refreshMilliseconds))
         value.historyLength = TrendHistory.capacity(historyLength ?? 30)

@@ -10,6 +10,7 @@ struct UserPreset: Codable, Equatable {
     private let showHistory: Bool?
     private let historyLength: Int?
     private let useDisplayItems: Bool?
+    private let itemColumns: Int?
     private let displayItems: [DisplayItem]?
     private let foreignMetrics: [String]?
 
@@ -31,6 +32,7 @@ struct UserPreset: Codable, Equatable {
         showHistory = settings.showHistory
         historyLength = settings.historyLength
         useDisplayItems = settings.useDisplayItems
+        itemColumns = settings.itemColumns
         displayItems = settings.displayItems
         foreignMetrics = settings.foreignMetrics
     }
@@ -53,6 +55,7 @@ struct UserPreset: Codable, Equatable {
         value.showHistory = showHistory
         value.historyLength = historyLength
         value.useDisplayItems = useDisplayItems
+        value.itemColumns = itemColumns
         value.displayItems = displayItems
         value.foreignMetrics = foreignMetrics
         return value.normalized()

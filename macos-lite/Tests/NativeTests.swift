@@ -163,6 +163,7 @@ enum NativeTests {
     static func testDisplayExchange(_ saved: Preferences, store: PreferencesStore, sample: Sample) throws {
         var source = Preferences()
         source.useDisplayItems = true
+        source.itemColumns = 4
         source.displayItems = [
             DisplayItem(template: "{cpu} / {ram}", style: .gauge, color: "#112233",
                         alertColor: "#FF00FF", rule: .atLeast, threshold: 44),
@@ -180,6 +181,7 @@ enum NativeTests {
         let imported = try PresetExchange.decode(portable, base: saved)
         let staged = imported.preferences
         precondition(imported.name == "Mixed" && staged.displayItems == source.displayItems)
+        precondition(staged.itemColumns == 4 && UserPreset(name: "Grid", settings: staged).apply(to: saved).itemColumns == 4)
         precondition(staged.position == saved.position && staged.presets == saved.presets)
         precondition(staged.refreshMilliseconds == saved.refreshMilliseconds)
         precondition(store.load() == saved)
@@ -191,6 +193,12 @@ enum NativeTests {
 
         let root = try JSONSerialization.jsonObject(with: portable) as! [String: Any]
         var display = root["display"] as! [String: Any]
+        var oldDisplay = display
+        oldDisplay.removeValue(forKey: "itemColumns")
+        var oldRoot = root
+        oldRoot["display"] = oldDisplay
+        let old = try PresetExchange.decode(JSONSerialization.data(withJSONObject: oldRoot), base: saved)
+        precondition(old.preferences.itemColumns == nil)
         precondition(display["position"] == nil && display["refreshMilliseconds"] == nil && display["presets"] == nil)
         var mutated = root
         display["metrics"] = ["cpu", "fps"]
@@ -212,8 +220,12 @@ enum NativeTests {
         mutated = root
         mutated["version"] = 2
         let newVersion = try JSONSerialization.data(withJSONObject: mutated)
+        mutated = root
+        oldDisplay["itemColumns"] = 5
+        mutated["display"] = oldDisplay
+        let invalidGrid = try JSONSerialization.data(withJSONObject: mutated)
         let duplicate = Data(#"{"name":"one","\u006eame":"two","version":1}"#.utf8)
-        for invalid in [privateField, invalidItem, newVersion, duplicate, Data(count: PresetExchange.maxBytes + 1)] {
+        for invalid in [privateField, invalidItem, newVersion, invalidGrid, duplicate, Data(count: PresetExchange.maxBytes + 1)] {
             do {
                 _ = try PresetExchange.decode(invalid, base: saved)
                 preconditionFailure("Invalid preset was accepted")

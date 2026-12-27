@@ -72,9 +72,26 @@ static class DisplayTests
                 decoded.Presets[0].Name == "Custom", "Per-item styles and named presets persist");
         }
         CheckPortablePreset();
+        CheckItemGrid();
         CheckCaptureLifecycle();
         CheckSettingsRecovery();
         Console.WriteLine(checks + " cross-platform Windows Lite display checks passed.");
+    }
+
+    static void CheckItemGrid()
+    {
+        float[] heights = { 20, 60, 25, 30, 28 };
+        var legacy = new ItemGrid(200, 10, 1, 0, heights);
+        Check(legacy.Cells[2].Top == 100 && legacy.Cells[2].Width == 200, "Legacy independent items remain stacked");
+        var grid = new ItemGrid(200, 10, 3, 0, heights);
+        Check(grid.Cells[0].Top == grid.Cells[2].Top && grid.Cells[2].Right == 200 &&
+            grid.Cells[3].Top == 70 && grid.Height == 100, "Mixed grid sizes rows by the tallest item");
+        var editing = new ItemGrid(200, 10, 3, 20, heights);
+        Check(editing.Cells[3].Top == 100 && editing.Cells[3].Left == grid.Cells[3].Left,
+            "Drag header spans the grid without moving items to different columns");
+        var narrow = new ItemGrid(156, 24, 4, 0, heights);
+        Check(narrow.Cells[3].Right == 156 && narrow.Cells[4].Left == 0 && narrow.Cells.All(cell => cell.Width > 0),
+            "Four columns fit a narrow panel and wrap the fifth item");
     }
 
     static void CheckSettingsRecovery()
@@ -84,7 +101,7 @@ static class DisplayTests
         var store = new SettingsStore(path);
         try {
             Check(store.Load(out var warning).Cpu && warning == null && !Directory.Exists(directory), "Missing settings use defaults without writing");
-            var settings = new Options { FontSize = 24, X = 40, UseItems = true };
+            var settings = new Options { FontSize = 24, X = 40, UseItems = true, ItemColumns = 4 };
             var fallback = new DisplayTemplate(settings).Render(new LiveMetrics { Cpu = 45 });
             Check(fallback.Any(row => row.Text == "CPU: 45%") && !settings.Snapshot().UseItems,
                 "An empty independent layout falls back to the standard rows");
@@ -93,7 +110,7 @@ static class DisplayTests
             settings.FontSize = 30;
             store.Save(settings);
             Options restored = store.Load(out warning);
-            Check(warning == null && restored.FontSize == 30 && restored.X == 40 &&
+            Check(warning == null && restored.FontSize == 30 && restored.X == 40 && restored.ItemColumns == 4 &&
                 restored.Items[0].Appearance == ItemAppearance.Bars, "Atomic replacement retains valid settings and display items");
             byte[] good = File.ReadAllBytes(path);
             try {
@@ -233,6 +250,8 @@ static class DisplayTests
         var staged = PortablePreset.Read("test/fixtures/frame-meter-display.json", saved, out var name, out var unavailable);
         Check(name == "Shared metrics" && unavailable.SequenceEqual(new[] { "down" }), "Read shared format and retain unavailable metrics");
         Check(staged.TextOutline == saved.TextOutline && staged.Items.Count == 4 && !saved.UseItems, "Import stages a separate draft");
+        Check(staged.ItemColumns == 3 && staged.Snapshot().ItemColumns == 3 && saved.ItemColumns == null,
+            "Imported item columns stay in the staged preset");
         var preview = new Options { ProcessName = saved.ProcessName, X = saved.X, RefreshInterval = saved.RefreshInterval };
         staged.CopyInto(preview);
         var rows = new DisplayTemplate(preview).Render(new LiveMetrics { Cpu = 85, Fps = 120 });
@@ -240,12 +259,16 @@ static class DisplayTests
         Check(!rows[2].Alert && rows[2].Value.StartsWith("Network —"), "Unavailable rate cannot alarm on the following FPS value");
         Check(preview.ProcessName == saved.ProcessName && preview.X == saved.X && preview.RefreshInterval == saved.RefreshInterval, "Keep local machine settings");
         string json = Encoding.UTF8.GetString(PortablePreset.Encode(preview, name));
+        var legacyJson = json.Replace("\"itemColumns\": 3,", "");
+        Check(PortablePreset.Decode(Encoding.UTF8.GetBytes(legacyJson), saved, out _, out _).ItemColumns == null,
+            "Existing portable profiles retain default column behavior");
         Check(!json.Contains("local-only.exe") && !json.Contains("processName"), "Export excludes local capture data");
         foreach (string invalid in new[] {
             json.Replace("\"version\": 1", "\"version\": 9"),
             json.Replace("\"version\": 1", "\"version\": 1, \"version\": 1"),
             json.Replace("\"version\": 1", "\"version\": 1, \"processName\": \"private\""),
             json.Replace("#FE7562", "#XYZ123"),
+            json.Replace("\"itemColumns\": 3", "\"itemColumns\": 5"),
             json.Replace("\"threshold\": 80", "\"threshold\": -80"),
             new string(' ', 32769)
         }) {

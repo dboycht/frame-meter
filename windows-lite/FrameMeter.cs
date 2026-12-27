@@ -534,7 +534,12 @@ sealed class FrameMeter : ApplicationContext
         row("游戏进程名", processes);
         row("", pickStatus);
         row("采集状态", status);
-        var itemSettings = new ItemSettings(window.Page("独立显示项"), saved);
+        var itemsPage = window.Page("独立显示项");
+        var itemColumns = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        itemColumns.Items.AddRange(new object[] { "沿用原有布局", "一列", "两列", "三列", "四列" });
+        itemColumns.SelectedIndex = OverlayStyle.Clamp(saved.ItemColumns ?? 0, 0, 4);
+        SettingsShell.Row(itemsPage, "独立项列数", itemColumns);
+        var itemSettings = new ItemSettings(itemsPage, saved);
         var presetSettings = new PresetSettings(window.Page("显示预设"), saved);
         window.About(appIcon);
         window.Shown += (sender, e) => {
@@ -562,6 +567,7 @@ sealed class FrameMeter : ApplicationContext
                 RefreshInterval = (int)interval.Value, Accent = accentColor, Background = backgroundColor,
                 BackgroundOpacity = (int)opacity.Value, X = overlay.Left, Y = overlay.Top,
                 UseItems = itemSettings.Enabled, Items = itemSettings.Snapshot(), Presets = presetSettings.Snapshot(),
+                ItemColumns = itemColumns.SelectedIndex > 0 ? (int?)itemColumns.SelectedIndex : null,
                 ForeignMetrics = portableFields.ForeignMetrics, PortableHistory = portableFields.PortableHistory,
                 PortableHistoryLength = portableFields.PortableHistoryLength
             };
@@ -571,6 +577,7 @@ sealed class FrameMeter : ApplicationContext
                 ? "本机不可用的占位符 " + string.Join("、", unknown.Take(3))
                 : "可用双大括号输入原样花括号，例如 {{FPS}}。";
             columns.Enabled = !options.UseItems && options.DisplayMode == OverlayMode.Dashboard;
+            itemColumns.Enabled = options.UseItems;
             chooseAccent.Enabled = options.UseItems || options.DisplayMode != OverlayMode.Text;
             chooseBackground.Enabled = opacity.Enabled = !options.TextOnly || options.UseItems || options.DisplayMode != OverlayMode.Text;
             Refresh();
@@ -608,6 +615,7 @@ sealed class FrameMeter : ApplicationContext
                 alignment.SelectedIndex = OverlayStyle.Clamp((int)profile.TextAlignment, 0, 2);
                 width.Value = OverlayStyle.Clamp(profile.PanelWidth, 156, 640);
                 columns.Value = OverlayStyle.Clamp(profile.Columns, 1, 4);
+                itemColumns.SelectedIndex = OverlayStyle.Clamp(profile.ItemColumns ?? 0, 0, 4);
                 spacing.Value = OverlayStyle.Clamp(profile.Spacing, 0, 24);
                 padding.Value = OverlayStyle.Clamp(profile.Padding, 4, 32);
                 decimals.Value = OverlayStyle.Clamp(profile.Decimals, 0, 2);
@@ -647,6 +655,7 @@ sealed class FrameMeter : ApplicationContext
             checkbox.CheckedChanged += (sender, e) => preview();
         foreach (var input in labels) input.TextChanged += (sender, e) => preview();
         mode.SelectedIndexChanged += (sender, e) => preview();
+        itemColumns.SelectedIndexChanged += (sender, e) => preview();
         alignment.SelectedIndexChanged += (sender, e) => preview();
         templateBox.TextChanged += (sender, e) => preview();
         foreach (var number in new[] { width, columns, spacing, padding, opacity, decimals, interval })

@@ -89,11 +89,15 @@ internal static class OverlayStyle
         float em, Color ink, Color accent, Color panel, bool editing)
     {
         bool hasGraphics = rows.Any(row => row.Appearance.HasValue && row.Appearance != ItemAppearance.Text);
-        float contentWidth = hasGraphics ? available : Math.Min(available, Math.Max(1, maxText));
+        int firstItem = editing ? 1 : 0;
+        int columns = Math.Min(rows.Count - firstItem, Clamp(options.ItemColumns ?? 1, 1, 4));
+        float contentWidth = hasGraphics || columns > 1 ? available : Math.Min(available, Math.Max(1, maxText));
         float inset = padding + stroke;
-        var heights = rows.Select(row => ExtraHeight(row.Appearance, em)).ToArray();
+        float headerHeight = editing ? lineHeight : 0;
+        var heights = rows.Skip(firstItem).Select(row => lineHeight + ExtraHeight(row.Appearance, em)).ToArray();
+        var grid = new ItemGrid(contentWidth, gap, columns, headerHeight, heights);
         int width = (int)Math.Ceiling(inset * 2 + contentWidth);
-        int height = (int)Math.Ceiling(inset * 2 + lineHeight * rows.Count + heights.Sum() + gap * (rows.Count - 1));
+        int height = (int)Math.Ceiling(inset * 2 + grid.Height);
         var image = new Bitmap(width, height, PixelFormat.Format32bppPArgb);
         try {
             using (var graphics = Graphics.FromImage(image)) {
@@ -101,30 +105,32 @@ internal static class OverlayStyle
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 if (!options.TextOnly || editing)
                     FillRound(graphics, new RectangleF(0, 0, width, height), 12 * scale, panel);
-                float y = inset;
-                for (int i = 0; i < rows.Count; i++) {
+                if (editing)
+                    DrawText(graphics, paths[0], ink, edge, options.TextAlignment, inset, inset, contentWidth, lineHeight);
+                for (int i = firstItem; i < rows.Count; i++) {
                     OverlayRow row = rows[i];
                     var appearance = row.Appearance ?? ItemAppearance.Text;
                     Color lineInk = row.ItemColor.HasValue ? Color.FromArgb(row.ItemColor.Value) : ink;
                     Color meterInk = row.ItemColor.HasValue ? lineInk : accent;
-                    float textY = y;
+                    var tile = grid.Cells[i - firstItem];
+                    tile.Offset(inset, inset);
+                    float textY = tile.Top;
                     float shrink = 0;
-                    var tile = new RectangleF(inset, y, contentWidth, lineHeight + heights[i]);
+                    float extra = tile.Height - lineHeight;
                     if (appearance != ItemAppearance.Text) {
                         Color tilePanel = Color.FromArgb(panel.A, ControlTint(panel));
                         FillRound(graphics, tile, 8 * scale, tilePanel);
-                        shrink = Math.Max(padding, 8 * scale);
-                        textY += appearance == ItemAppearance.Gauge ? Math.Max(0, heights[i] - padding / 2) : padding / 2;
+                        shrink = Math.Min(Math.Max(padding, 8 * scale), Math.Max(0, (tile.Width - 1) / 2));
+                        textY += appearance == ItemAppearance.Gauge ? Math.Max(0, extra - padding / 2) : padding / 2;
                         if (row.Graphable && (appearance == ItemAppearance.Bars || appearance == ItemAppearance.Gauge))
                             DrawMeter(graphics, appearance == ItemAppearance.Bars ? OverlayMode.Bars : OverlayMode.Dashboard,
                                 tile, row.Proportion, meterInk, scale);
                         if (appearance == ItemAppearance.Trend && row.History != null)
-                            DrawTrend(graphics, row.History, new RectangleF(tile.Left + shrink, tile.Bottom - heights[i] + 3 * scale,
-                                Math.Max(1, tile.Width - shrink * 2), Math.Max(1, heights[i] - 8 * scale)), meterInk, scale);
+                            DrawTrend(graphics, row.History, new RectangleF(tile.Left + shrink, tile.Bottom - extra + 3 * scale,
+                                Math.Max(1, tile.Width - shrink * 2), Math.Max(1, extra - 8 * scale)), meterInk, scale);
                     }
-                    DrawText(graphics, paths[i], lineInk, edge, options.TextAlignment, inset + shrink, textY,
-                        Math.Max(1, contentWidth - shrink * 2), lineHeight);
-                    y += tile.Height + gap;
+                    DrawText(graphics, paths[i], lineInk, edge, options.TextAlignment, tile.Left + shrink, textY,
+                        Math.Max(1, tile.Width - shrink * 2), lineHeight);
                 }
             }
             return image;
@@ -174,8 +180,9 @@ internal static class OverlayStyle
         float progress = value.HasValue ? (float)value.Value : 0;
         Color track = Color.FromArgb(82, color);
         if (mode == OverlayMode.Bars) {
-            float left = tile.Left + 8 * dpi;
-            float width = Math.Max(1, tile.Width - 16 * dpi);
+            float inset = Math.Min(8 * dpi, tile.Width / 4);
+            float left = tile.Left + inset;
+            float width = tile.Width - inset * 2;
             float height = 4 * dpi;
             float bottom = tile.Bottom - 7 * dpi;
             FillRound(graphics, new RectangleF(left, bottom - height, width, height), height / 2, track);
@@ -185,6 +192,7 @@ internal static class OverlayStyle
         }
 
         float diameter = Math.Min(tile.Width - 16 * dpi, Math.Max(16 * dpi, (tile.Height - 4 * dpi) * .85f));
+        if (diameter <= 0) return;
         float centerX = tile.Left + tile.Width / 2;
         var arc = new RectangleF(centerX - diameter / 2, tile.Top + 7 * dpi, diameter, diameter);
         using (var pen = new Pen(track, 3.5f * dpi) { StartCap = LineCap.Round, EndCap = LineCap.Round }) {

@@ -307,12 +307,21 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
         var mixed = Preferences()
         mixed.useDisplayItems = true
         mixed.columns = 2
+        mixed.itemColumns = 1
         mixed.displayItems = zip(ItemStyle.allCases, ["{thermal} · {power}", "{swap}", "{battery}", "{down}"]).map {
             DisplayItem(template: $0.1, style: $0.0, color: "#CCFFAA", rule: .atLeast, threshold: 0)
         }
         let mixedRows = Template.rows(mixed, sample: Sample(cpu: 0.5, memoryUsed: 4, memoryTotal: 8,
                                                           battery: 0.8, download: 1024, thermal: .nominal,
                                                           power: .external, swapUsed: 1 << 30, swapTotal: 2 << 30))
+        preview.show(mixed, rows: mixedRows, trends: trends)
+        let stacked = preview.desiredSize
+        mixed.itemColumns = 4
+        preview.show(mixed, rows: mixedRows, trends: trends)
+        let grid = preview.desiredSize
+        guard grid.height < stacked.height && grid.width == stacked.width else { return false }
+        preview.show(mixed, rows: mixedRows, editing: true, trends: trends)
+        guard preview.desiredSize.width == grid.width && preview.desiredSize.height > grid.height else { return false }
         preview.show(mixed, rows: mixedRows, trends: trends)
         preview.frame = NSRect(origin: .zero, size: NSSize(width: 184, height: 110))
         guard let image = preview.bitmapImageRepForCachingDisplay(in: preview.bounds) else { return false }

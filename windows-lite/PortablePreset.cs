@@ -47,7 +47,7 @@ internal static class PortablePreset
         name = String(root, "name");
         ValidateName(name);
         var fields = Fields(Get(root, "display"), "mode metrics template fontFamily textColor accentColor backgroundColor " +
-            "fontSize opacity width columns spacing transparent showHistory historyLength useDisplayItems displayItems");
+            "fontSize opacity width columns spacing transparent showHistory historyLength useDisplayItems itemColumns displayItems");
         DisplayProfile result = basis.Snapshot();
         result.DisplayMode = (OverlayMode)ParseChoice(String(fields, "mode"), Modes);
         string[] metrics = ArrayItems(Get(fields, "metrics"), 20).Select(item => ReadValue(item, "string")).ToArray();
@@ -76,6 +76,7 @@ internal static class PortablePreset
         result.PortableHistory = Optional(fields, "showHistory") != null ? (bool?)Bool(fields, "showHistory") : null;
         result.PortableHistoryLength = Optional(fields, "historyLength") != null ? (int?)ReadInt(fields, "historyLength", 10, 120) : null;
         result.UseItems = Optional(fields, "useDisplayItems") != null && Bool(fields, "useDisplayItems");
+        result.ItemColumns = Optional(fields, "itemColumns") != null ? (int?)ReadInt(fields, "itemColumns", 1, 4) : null;
         result.Items = Optional(fields, "displayItems") != null ?
             ArrayItems(Get(fields, "displayItems"), 10).Select(ReadItem).ToList() : new List<DisplayItem>();
         if (result.UseItems && result.Items.Count == 0) throw Invalid();
@@ -120,6 +121,7 @@ internal static class PortablePreset
                 if (profile.PortableHistory.HasValue) Boolean(writer, "showHistory", profile.PortableHistory.Value);
                 if (profile.PortableHistoryLength.HasValue) Integer(writer, "historyLength", profile.PortableHistoryLength.Value);
                 Boolean(writer, "useDisplayItems", profile.UseItems);
+                if (profile.ItemColumns.HasValue) Integer(writer, "itemColumns", profile.ItemColumns.Value);
                 Start(writer, "displayItems", "array");
                 foreach (DisplayItem item in profile.Items) {
                     Start(writer, "item", "object");

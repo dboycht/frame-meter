@@ -28,6 +28,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
     private let itemEditor = DisplayItemEditor()
     private let presetStatus = NSTextField(wrappingLabelWithString: "选中预设并应用，可在保存前继续修改。")
     private let columns = NSPopUpButton()
+    private let itemColumns = NSPopUpButton()
     private let transparent = NSButton(checkboxWithTitle: "透明底板", target: nil, action: nil)
     private let foreground = NSColorWell()
     private let accent = NSColorWell()
@@ -66,6 +67,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
         addPage("独立显示项", items, to: tabs)
         addPage("监控指标", metrics, to: tabs)
         addPage("显示预设", presetPage, to: tabs)
+        itemColumns.addItems(withTitles: ["沿用原有布局", "一列", "两列", "三列", "四列"])
+        items.addArrangedSubview(row("独立项列数", itemColumns))
         itemEditor.attach(to: items)
         itemEditor.onChange = { [weak self] in self?.update() }
 
@@ -189,7 +192,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
             footer.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -14)
         ])
 
-        let controls: [NSControl] = [style, family, columns, transparent, foreground, accent, background,
+        let controls: [NSControl] = [style, family, columns, itemColumns, transparent, foreground, accent, background,
                                     fontPointSize, width, opacity, spacing, refresh, history, historyLength]
         controls.forEach { $0.target = self; $0.action = #selector(update) }
         loadControls()
@@ -207,6 +210,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
         family.addItems(withTitles: families)
         family.selectItem(at: draft.fontFamily.isEmpty ? 0 : (families.firstIndex(of: draft.fontFamily) ?? 0) + 1)
         columns.selectItem(at: draft.columns - 1)
+        itemColumns.selectItem(at: draft.itemColumns ?? 0)
         transparent.state = draft.transparent ? .on : .off
         foreground.color = NSColor(hex: draft.textColor)
         accent.color = NSColor(hex: draft.accentColor)
@@ -391,6 +395,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
         draft.opacity = opacity.integerValue
         draft.transparent = transparent.state == .on
         draft.columns = columns.indexOfSelectedItem + 1
+        draft.itemColumns = itemColumns.indexOfSelectedItem > 0 ? itemColumns.indexOfSelectedItem : nil
         draft.spacing = spacing.integerValue
         draft.refreshMilliseconds = refresh.integerValue
         draft.showHistory = history.state == .on
@@ -402,7 +407,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
             : unknown.isEmpty ? "双花括号可输入原样花括号，例 {{cpu}}。"
             : "原样保留未识别占位符 " + unknown.prefix(4).joined(separator: "、")
         style.isEnabled = !itemEditor.isEnabled
-        columns.isEnabled = itemEditor.isEnabled || draft.mode == .dashboard
+        columns.isEnabled = itemEditor.isEnabled ? draft.itemColumns == nil : draft.mode == .dashboard
+        itemColumns.isEnabled = itemEditor.isEnabled
         historyLength.isEnabled = itemEditor.isEnabled || draft.showHistory == true
         sliderLabels.forEach { $0.1.stringValue = "\($0.0.integerValue)\($0.2)" }
         onPreview?(draft.normalized())

@@ -19,6 +19,7 @@
     "showHistory": true,
     "historyLength": 30,
     "useDisplayItems": true,
+    "itemColumns": 3,
     "displayItems": [
       {"template":"CPU {cpu} | RAM {ram}","style":"gauge","color":"#66AA99","alertColor":"#FE7562","rule":"atLeast","threshold":80},
       {"template":"RAM {ram_used} / {ram_total}","style":"bars","rule":"atMost","threshold":4},
