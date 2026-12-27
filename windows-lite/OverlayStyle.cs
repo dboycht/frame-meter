@@ -36,7 +36,7 @@ internal static class OverlayStyle
             var paths = new TextShape[entries.Count];
             try {
                 for (int i = 0; i < entries.Count; i++) paths[i] = layout.Create(entries[i]);
-                float columnWidth = Math.Max(Clamp(options.PanelWidth, 156, 640) * scale, em * 7);
+                float columnWidth = Math.Max(Clamp(options.PanelWidth, DisplayProfile.MinPanelWidth, DisplayProfile.MaxPanelWidth) * scale, em * 7);
                 float maxText = paths.Max(path => path.Bounds.Width);
                 float maxTextHeight = paths.Max(path => path.Bounds.Height);
                 float lineHeight = Math.Max(maxTextHeight, em * 1.16f);

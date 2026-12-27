@@ -487,7 +487,10 @@ static class DisplayTests
         Check(rows[0].Alert && rows[0].Proportion == .85 && rows[0].ItemColor == unchecked((int)0xfffe7562), "Shared threshold, fraction and alert color");
         Check(!rows[2].Alert && rows[2].Value.StartsWith("Network —"), "Unavailable rate cannot alarm on the following FPS value");
         Check(preview.ProcessName == saved.ProcessName && preview.X == saved.X && preview.RefreshInterval == saved.RefreshInterval, "Keep local machine settings");
+        preview.PanelWidth = 1920;
         string json = Encoding.UTF8.GetString(PortablePreset.Encode(preview, name));
+        Check(PortablePreset.Decode(Encoding.UTF8.GetBytes(json), saved, out _, out _).PanelWidth == 1920,
+            "Wide overlays retain the full configured width through a portable preset round trip");
         var legacyJson = json.Replace("\"itemColumns\": 3,", "");
         Check(PortablePreset.Decode(Encoding.UTF8.GetBytes(legacyJson), saved, out _, out _).ItemColumns == null,
             "Existing portable profiles retain default column behavior");
@@ -498,6 +501,7 @@ static class DisplayTests
             json.Replace("\"version\": 1", "\"version\": 1, \"processName\": \"private\""),
             json.Replace("#FE7562", "#XYZ123"),
             json.Replace("\"itemColumns\": 3", "\"itemColumns\": 5"),
+            json.Replace("\"width\": 1920", "\"width\": 1921"),
             json.Replace("\"threshold\": 80", "\"threshold\": -80"),
             new string(' ', 32769)
         }) {

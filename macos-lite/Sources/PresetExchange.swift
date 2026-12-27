@@ -77,7 +77,7 @@ enum PresetExchange {
             } &&
             template == Template.limit(template) && fontFamily.count <= 100 &&
             [textColor, accentColor, backgroundColor].allSatisfy(Preferences.isColor) &&
-            (10...48).contains(fontSize) && (20...100).contains(opacity) && (156...640).contains(width) &&
+            (10...48).contains(fontSize) && (20...100).contains(opacity) && (156...1920).contains(width) &&
             (1...4).contains(columns) && (0...24).contains(spacing) && (10...120).contains(historyLength ?? 30) &&
             (displayItems?.count ?? 0) <= DisplayItem.maxItems &&
             (useDisplayItems != true || !(displayItems ?? []).isEmpty) &&

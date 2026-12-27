@@ -70,7 +70,7 @@ internal static class PortablePreset
         result.Background = ReadColor(String(fields, "backgroundColor"));
         result.FontSize = ReadInt(fields, "fontSize", 10, 48);
         result.BackgroundOpacity = ReadInt(fields, "opacity", 20, 100);
-        result.PanelWidth = ReadInt(fields, "width", 156, 640);
+        result.PanelWidth = ReadInt(fields, "width", DisplayProfile.MinPanelWidth, DisplayProfile.MaxPanelWidth);
         result.Columns = ReadInt(fields, "columns", 1, 4);
         result.Spacing = ReadInt(fields, "spacing", 0, 24);
         result.TextOnly = Bool(fields, "transparent");

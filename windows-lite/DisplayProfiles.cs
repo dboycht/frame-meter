@@ -38,6 +38,8 @@ public sealed class DisplayItem
 
 public class DisplayProfile
 {
+    internal const int MinPanelWidth = 156, MaxPanelWidth = 1920;
+
     public bool TextOnly = true, Cpu = true, Ram = true, Fps = true, FpsPercent;
     public bool LowFps, Gpu, DedicatedGpuMemory, SharedGpuMemory, RamCapacity, ShowCaptureTarget;
     public string FontName = "Segoe UI";

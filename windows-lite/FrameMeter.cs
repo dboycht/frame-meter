@@ -613,7 +613,7 @@ sealed class FrameMeter : ApplicationContext
         var alignment = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         alignment.Items.AddRange(new object[] { UiLanguage.Text("左对齐"), UiLanguage.Text("居中"), UiLanguage.Text("右对齐") });
         alignment.SelectedIndex = OverlayStyle.Clamp((int)saved.TextAlignment, 0, alignment.Items.Count - 1);
-        var width = NumberBox(156, 640, saved.PanelWidth);
+        var width = NumberBox(DisplayProfile.MinPanelWidth, DisplayProfile.MaxPanelWidth, saved.PanelWidth);
         var columns = NumberBox(1, 4, saved.Columns);
         var spacing = NumberBox(0, 24, saved.Spacing);
         var padding = NumberBox(4, 32, saved.Padding);
@@ -822,7 +822,7 @@ sealed class FrameMeter : ApplicationContext
                 templateBox.Text = DisplayTemplate.EditorText(automaticTemplate ? DisplayTemplate.AutomaticText(profile) : profile.DisplayText);
                 mode.SelectedIndex = OverlayStyle.Clamp((int)profile.DisplayMode, 0, 2);
                 alignment.SelectedIndex = OverlayStyle.Clamp((int)profile.TextAlignment, 0, 2);
-                width.Value = OverlayStyle.Clamp(profile.PanelWidth, 156, 640);
+                width.Value = OverlayStyle.Clamp(profile.PanelWidth, DisplayProfile.MinPanelWidth, DisplayProfile.MaxPanelWidth);
                 columns.Value = OverlayStyle.Clamp(profile.Columns, 1, 4);
                 itemColumns.SelectedIndex = OverlayStyle.Clamp(profile.ItemColumns ?? 0, 0, 4);
                 spacing.Value = OverlayStyle.Clamp(profile.Spacing, 0, 24);

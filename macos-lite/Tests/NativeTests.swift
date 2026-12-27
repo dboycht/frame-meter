@@ -208,10 +208,12 @@ enum NativeTests {
         precondition(display["position"] == nil && display["refreshMilliseconds"] == nil && display["presets"] == nil)
         var mutated = root
         display["metrics"] = ["cpu", "fps"]
+        display["width"] = 1920
         mutated["display"] = display
         let fallback = try PresetExchange.decode(JSONSerialization.data(withJSONObject: mutated), base: saved)
         precondition(fallback.unknownMetrics == ["fps"] && fallback.preferences.metrics == [.cpu])
         precondition(fallback.preferences.displayItems?.last?.template == "{fps}")
+        precondition(fallback.preferences.width == 560)
 
         display["processName"] = "private"
         mutated["display"] = display
