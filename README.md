@@ -10,10 +10,10 @@ Frame Meter 是一个支持鼠标穿透的桌面性能浮窗。Windows 显示指
 
 ## 打开和使用
 
-- **Windows x64**：完整解压便携包，打开 `FrameMeter.exe`。右击任务栏右侧的 Frame Meter 托盘图标，选择「设置」。图标收起时可在通知区域的隐藏图标菜单中找到。
+- **Windows x64**：[Lite 单文件版](windows-lite/README.md)双击 EXE 即可启动。Electron 版需要解压便携包再打开 `FrameMeter.exe`。右击任务栏右侧的 Frame Meter 托盘图标，选择「设置」。图标收起时可在通知区域的隐藏图标菜单中找到。
 - **Apple Silicon Mac**：解压后打开 `Frame Meter.app`，从菜单栏的波形图标进入设置。便携测试包使用本地临时签名。
 - **Linux**：通过下方源码命令启动，需要支持托盘图标的桌面环境。建议在 X11 下验收拖动和位置还原。Wayland 合成器可以限制普通应用的窗口定位。
-- **游戏 FPS**：在 Windows 设置中填入任务管理器「详细信息」里看到的可执行文件名，例如 `game.exe`，然后保存。便携包会查找同目录的 PresentMon。源码运行时，可在设置里选择从 Intel 下载的命令行 EXE。采集权限不足时，检查账户的 Performance Log Users 组成员资格，或以管理员身份启动再试。[PresentMon 下载](https://github.com/GameTechDev/PresentMon/releases) · [采集选项](https://github.com/GameTechDev/PresentMon/blob/main/README-ConsoleApplication.md)
+- **游戏 FPS**：Lite 版内置 PresentMon，首次启动默认跟随指针选择采集目标。Electron 便携包会查找同目录的 PresentMon，手动采集时可填写任务管理器「详细信息」里显示的可执行文件名，例如 `game.exe`。源码运行时，可在设置里选择从 Intel 下载的命令行 EXE。采集权限不足时，检查账户的 Performance Log Users 组成员资格，或以管理员身份启动再试。[PresentMon 下载](https://github.com/GameTechDev/PresentMon/releases) · [采集选项](https://github.com/GameTechDev/PresentMon/blob/main/README-ConsoleApplication.md)
 
 ## Lite 1.0.3 双端验收
 

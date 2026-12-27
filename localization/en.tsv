@@ -109,6 +109,7 @@ GPU 占用	GPU load
 当前采集目标（窗口名或进程名）	Current capture target (window or process name)
 当前捕获的程序名	Current capture executable
 当前捕获的窗口标题	Current capture window title
+无法初始化内置运行文件。	Could not initialize the bundled runtime files.
 性能浮窗	Performance overlay
 恢复自动	Restore automatic
 恢复默认色	Reset colors

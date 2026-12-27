@@ -55,7 +55,8 @@ sealed class FrameCapture : IDisposable
     internal string ActiveExecutable { get { return IsRunning ? target : null; } }
     public string Status { get; private set; } = UiLanguage.Text("请填写游戏进程名");
 
-    internal FrameCapture() : this(CreateClock(), CaptureChild.TargetExists, CaptureChild.Start) { }
+    internal FrameCapture(EmbeddedRuntime runtime) : this(CreateClock(), CaptureChild.TargetExists,
+        (target, line, error) => CaptureChild.Start(runtime.PresentMonPath(), target, line, error)) { }
 
     static Func<long> CreateClock()
     {
@@ -325,10 +326,43 @@ sealed class FrameCapture : IDisposable
     }
 }
 
+static class FrameMeterStartup
+{
+    [STAThread]
+    static void Main(string[] args)
+    {
+        bool elevationRestart = args.Contains(StartupElevation.RestartArgument, StringComparer.Ordinal);
+        bool loginStart = args.Contains(LoginStartup.Argument, StringComparer.Ordinal);
+        bool restarting = elevationRestart || args.Contains(DpiCompatibility.RestartArgument, StringComparer.Ordinal);
+        using (var mutex = new System.Threading.Mutex(false, @"Local\FrameMeterLite")) {
+            if (!CaptureInstance.TryAcquire(mutex, restarting ? 10000 : 0)) return;
+            try {
+                string executable = Assembly.GetExecutingAssembly().Location;
+                if (!restarting && !loginStart && DpiCompatibility.ApplyOnFirstRun(executable) &&
+                    DpiCompatibility.TryRestart(executable)) return;
+
+                using (var runtime = new EmbeddedRuntime()) {
+                    try {
+                        // Set the embedded WinForms configuration before initializing the UI or settings store.
+                        AppDomain.CurrentDomain.SetData("APP_CONFIG_FILE", runtime.ConfigurationPath());
+                    } catch (Exception error) when (CaptureChild.ProcessError(error)) {
+                        MessageBox.Show(UiLanguage.Text("无法初始化内置运行文件。") + "\n" + error.Message,
+                            "Frame Meter Lite", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        return;
+                    }
+                    FrameMeter.Run(runtime, executable, loginStart, elevationRestart);
+                }
+            } finally {
+                mutex.ReleaseMutex();
+            }
+        }
+    }
+}
+
 sealed class FrameMeter : ApplicationContext
 {
     readonly Overlay overlay = new Overlay();
-    readonly FrameCapture capture = new FrameCapture();
+    readonly FrameCapture capture;
     readonly WindowProcessMap windowProcesses = new WindowProcessMap();
     CaptureSelection selection;
     HashSet<uint> activeProcesses;
@@ -349,40 +383,26 @@ sealed class FrameMeter : ApplicationContext
     int captureRevision;
     bool picking;
 
-    [STAThread]
-    static void Main(string[] args)
+    internal static void Run(EmbeddedRuntime runtime, string executable, bool loginStart, bool elevationRestart)
     {
-        bool elevationRestart = args.Contains(StartupElevation.RestartArgument, StringComparer.Ordinal);
-        bool loginStart = args.Contains(LoginStartup.Argument, StringComparer.Ordinal);
-        bool restarting = elevationRestart || args.Contains(DpiCompatibility.RestartArgument, StringComparer.Ordinal);
-        using (var mutex = new System.Threading.Mutex(false, @"Local\FrameMeterLite")) {
-            if (!CaptureInstance.TryAcquire(mutex, restarting ? 10000 : 0)) return;
-            try {
-                string executable = Assembly.GetExecutingAssembly().Location;
-                if (!restarting && !loginStart && DpiCompatibility.ApplyOnFirstRun(executable) &&
-                    DpiCompatibility.TryRestart(executable)) return;
-
-                Application.EnableVisualStyles();
-                Application.SetCompatibleTextRenderingDefault(false);
-                Options initial = Store.Load(out var warning);
-                UiLanguage.Apply(initial.Language);
-                if (!loginStart && StartupElevation.ShouldOffer(StartupElevation.IsAdministrator(), elevationRestart) &&
-                    MessageBox.Show(UiLanguage.Text("当前以普通权限运行，游戏帧率采集可能受限。是否以管理员身份重新启动？") + "\n\n" +
-                        UiLanguage.Text("选「否」可以继续使用。"), "Frame Meter Lite", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
-                        MessageBoxDefaultButton.Button2) == DialogResult.Yes) {
-                    if (StartupElevation.TryRestart(executable, out var error)) return;
-                    if (error != null) MessageBox.Show(UiLanguage.Text("管理员启动失败，将以普通权限继续运行。") + "\n" + error,
-                        "Frame Meter Lite", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
-                Application.Run(new FrameMeter(initial, warning));
-            } finally {
-                mutex.ReleaseMutex();
-            }
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Options initial = Store.Load(out var warning);
+        UiLanguage.Apply(initial.Language);
+        if (!loginStart && StartupElevation.ShouldOffer(StartupElevation.IsAdministrator(), elevationRestart) &&
+            MessageBox.Show(UiLanguage.Text("当前以普通权限运行，游戏帧率采集可能受限。是否以管理员身份重新启动？") + "\n\n" +
+                UiLanguage.Text("选「否」可以继续使用。"), "Frame Meter Lite", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2) == DialogResult.Yes) {
+            if (StartupElevation.TryRestart(executable, out var error)) return;
+            if (error != null) MessageBox.Show(UiLanguage.Text("管理员启动失败，将以普通权限继续运行。") + "\n" + error,
+                "Frame Meter Lite", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
+        Application.Run(new FrameMeter(initial, warning, runtime));
     }
 
-    FrameMeter(Options initial, string warning)
+    FrameMeter(Options initial, string warning, EmbeddedRuntime runtime)
     {
+        capture = new FrameCapture(runtime);
         options = initial;
         settingsWarning = warning;
         var area = Screen.PrimaryScreen.WorkingArea;

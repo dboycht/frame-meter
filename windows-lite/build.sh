@@ -17,13 +17,16 @@ cd "$project"
 version=$(node -p 'require("./package.json").version')
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 work=.tmp/windows-lite-build
-mkdir -p "$work/package"
+mkdir -p "$work"
 export DOTNET_CLI_HOME="$PWD/$work"
 
 compiler=("$dotnet_path" "$roslyn_path" -nologo -noconfig -nostdlib -optimize+ -warnaserror+ "-lib:$references"
     -r:mscorlib.dll -r:System.dll -r:System.Core.dll -r:System.Drawing.dll -r:System.Windows.Forms.dll
     -r:System.Xml.dll -r:System.Management.dll -r:System.Runtime.Serialization.dll
-    -resource:localization/en.tsv,FrameMeter.en.tsv)
+    -resource:localization/en.tsv,FrameMeter.en.tsv
+    -resource:windows-lite/FrameMeterLite.exe.config,FrameMeter.Runtime.FrameMeterLite.exe.config
+    "-resource:$presentmon/PresentMon.exe,FrameMeter.Runtime.PresentMon.exe"
+    "-resource:$presentmon/PresentMon-LICENSE.txt,FrameMeter.Runtime.PresentMon-LICENSE.txt")
 
 runtime=$("$dotnet_path" --list-runtimes | awk '$1 == "Microsoft.NETCore.App" { last = $2 } END { print last }')
 [[ -n "$runtime" ]]
@@ -31,18 +34,15 @@ printf '{"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version"
 "${compiler[@]}" -target:exe -main:DisplayTests "-out:$work/DisplayTests.dll" windows-lite/*.cs windows-lite/Tests/DisplayTests.cs
 "$dotnet_path" "$work/DisplayTests.dll"
 
-printf '[assembly: System.Reflection.AssemblyFileVersion("%s.0")]\n[assembly: System.Reflection.AssemblyInformationalVersion("%s")]\n' \
+printf '[assembly: System.Reflection.AssemblyFileVersion("%s.0")]\n[assembly: System.Reflection.AssemblyInformationalVersion("%s")]\n[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]\n' \
     "$version" "$version" > "$work/AssemblyVersion.cs"
 "${compiler[@]}" -define:TRACE -target:winexe -platform:x64 \
     -win32manifest:windows-lite/FrameMeter.manifest -win32icon:windows-lite/FrameMeter.ico \
-    "-out:$work/package/FrameMeterLite.exe" windows-lite/*.cs "$work/AssemblyVersion.cs"
-cp windows-lite/FrameMeterLite.exe.config windows-lite/README.md "$work/package/"
-cp "$presentmon/PresentMon.exe" "$presentmon/PresentMon-LICENSE.txt" "$work/package/"
+    "-out:$work/FrameMeterLite.exe" windows-lite/*.cs "$work/AssemblyVersion.cs"
 output_dir=${FRAME_METER_WINDOWS_OUTPUT_DIR:-out}
 mkdir -p "$output_dir"
-archive="$output_dir/frame-meter-$version-lite-windows-x64.zip"
-ditto -c -k --norsrc --noextattr "$work/package" "$archive"
-unzip -tq "$archive"
-file "$work/package/FrameMeterLite.exe"
-wc -c "$archive"
-shasum -a 256 "$archive"
+executable="$output_dir/frame-meter-$version-lite-windows-x64.exe"
+cp "$work/FrameMeterLite.exe" "$executable"
+file "$executable"
+wc -c "$executable"
+shasum -a 256 "$executable"

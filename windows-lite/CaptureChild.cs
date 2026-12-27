@@ -16,14 +16,15 @@ internal interface ICaptureChild
 
 internal sealed class CaptureChild : ICaptureChild
 {
-    static readonly string Binary = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PresentMon.exe");
     readonly Process process;
     readonly string session;
+    readonly string binary;
 
-    CaptureChild(Process process, string session)
+    CaptureChild(Process process, string session, string binary)
     {
         this.process = process;
         this.session = session;
+        this.binary = binary;
     }
 
     internal static bool TargetExists(string target)
@@ -40,27 +41,29 @@ internal sealed class CaptureChild : ICaptureChild
 
     internal static bool ProcessError(Exception error)
     {
-        return error is Win32Exception || error is InvalidOperationException || error is IOException;
+        return error is Win32Exception || error is InvalidOperationException || error is IOException ||
+            error is UnauthorizedAccessException || error is System.Security.SecurityException;
     }
 
-    static ProcessStartInfo Command(string arguments, bool redirect)
+    static ProcessStartInfo Command(string binary, string arguments, bool redirect)
     {
-        return new ProcessStartInfo(Binary, arguments) {
+        return new ProcessStartInfo(binary, arguments) {
             UseShellExecute = false, CreateNoWindow = true,
+            WorkingDirectory = Environment.SystemDirectory,
             RedirectStandardOutput = redirect, RedirectStandardError = redirect
         };
     }
 
-    internal static ICaptureChild Start(string target, Action<string> line, Action<string> error)
+    internal static ICaptureChild Start(string binary, string target, Action<string> line, Action<string> error)
     {
         if (target != null && !FrameCapture.ValidTarget(target)) throw new InvalidOperationException("无效的采集目标。");
         string session = "FrameMeterLite-" + Guid.NewGuid().ToString("N");
         string filter = target == null ? "" : " --process_name \"" + target + "\"";
         var process = new Process {
-            StartInfo = Command("--session_name " + session + filter +
+            StartInfo = Command(binary, "--session_name " + session + filter +
                 " --output_stdout --no_console_stats --no_track_input --no_track_gpu --exclude_dropped --v1_metrics", true)
         };
-        var child = new CaptureChild(process, session);
+        var child = new CaptureChild(process, session, binary);
         process.ErrorDataReceived += (sender, args) => error(args.Data);
         bool started = false;
         try {
@@ -122,7 +125,7 @@ internal sealed class CaptureChild : ICaptureChild
     void StopSession()
     {
         try {
-            using (Process stop = Process.Start(Command("--session_name " + session + " --terminate_existing_session", false))) {
+            using (Process stop = Process.Start(Command(binary, "--session_name " + session + " --terminate_existing_session", false))) {
                 if (stop != null && !stop.WaitForExit(750)) {
                     stop.Kill();
                     stop.WaitForExit(250);

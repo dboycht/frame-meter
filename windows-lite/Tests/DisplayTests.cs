@@ -80,7 +80,32 @@ static class DisplayTests
         CheckTargetTitle();
         CheckSettingsRecovery();
         CheckGeneralSettings();
+        CheckEmbeddedRuntime();
         Console.WriteLine(checks + " cross-platform Windows Lite display checks passed.");
+    }
+
+    static void CheckEmbeddedRuntime()
+    {
+        string root = Path.Combine(".tmp", "windows-lite-build", Guid.NewGuid().ToString("N"));
+        string runtimeDirectory;
+        using (var runtime = new EmbeddedRuntime(root)) {
+            string configuration = runtime.ConfigurationPath();
+            runtimeDirectory = Path.GetDirectoryName(configuration);
+            Check(File.ReadAllText(configuration).Contains("PerMonitorV2") && !File.Exists(Path.Combine(runtimeDirectory, "PresentMon.exe")),
+                "Embedded DPI configuration is available before starting capture");
+            string executable = runtime.PresentMonPath();
+            byte[] actual = File.ReadAllBytes(executable);
+            using (var embedded = typeof(EmbeddedRuntime).Assembly.GetManifestResourceStream("FrameMeter.Runtime.PresentMon.exe"))
+            using (var expected = new MemoryStream()) {
+                embedded.CopyTo(expected);
+                Check(actual[0] == 'M' && actual[1] == 'Z' && actual.SequenceEqual(expected.ToArray()) && runtime.PresentMonPath() == executable,
+                    "The embedded PresentMon is extracted byte for byte and reused by this instance");
+            }
+            Check(new FileInfo(Path.Combine(runtimeDirectory, "PresentMon-LICENSE.txt")).Length > 0,
+                "The extracted PresentMon is accompanied by its license");
+        }
+        Check(!Directory.Exists(runtimeDirectory), "Closing the runtime removes the extracted files");
+        Directory.Delete(root);
     }
 
     static void CheckTargetMetric()

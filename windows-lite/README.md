@@ -1,6 +1,8 @@
 # Frame Meter Lite · Windows x64
 
-解压整包，运行 FrameMeterLite.exe。首次运行的帧率采集模式为「跟随指针」。要指定进程，右键通知区域图标打开「设置」，在「帧率采集」中选择「手动指定进程」。可将「拖到窗口」拖到游戏窗口上松开，也可在列表中选择进程或手填任务管理器显示的 .exe 名，再点「保存并锁定」。Minecraft Java 版通常使用 javaw.exe。若 FPS 仍显示横线，检查「帧率采集」里的采集状态。包内的 PresentMon.exe 请保留在同一目录。轻量版使用 Windows 自带的 .NET Framework 4.8。
+双击下载的 Windows x64 EXE 即可启动。Frame Meter Lite 会从内置资源释放 PresentMon 和许可证到当前实例的临时目录，并在正常退出时清理。轻量版使用系统的 .NET Framework 4.8。
+
+首次运行的帧率采集模式为「跟随指针」。要指定进程，右键通知区域图标打开「设置」，在「帧率采集」中选择「手动指定进程」。可将「拖到窗口」拖到游戏窗口上松开，也可在列表中选择进程或手填任务管理器显示的 .exe 名，再点「保存并锁定」。Minecraft Java 版通常使用 javaw.exe。若 FPS 仍显示横线，检查「帧率采集」里的采集状态。
 
 在「设置 → 常规」选择简体中文、English 或跟随系统。保存后重新打开设置即可看到新语言。可在同一页勾选登录后自动启动，适用于当前 Windows 帐户，默认关闭。字体列表会用每种字体自身绘制名称和示例。
 
@@ -8,7 +10,7 @@
 
 在「监控指标」里可以独立开关 1% Low、GPU 占用、专用显存、共享显存和系统内存已用／总容量。1% Low 取最近 5 秒中最慢 1% 已显示帧的平均帧时间并换算为 FPS，至少需要 100 帧。GPU 显示最忙引擎的占用率，专用和共享显存分别显示所有适配器的已用 GiB。系统未提供相应计数器时显示横线。
 
-请将 FrameMeterLite.exe.config 保留在 EXE 旁边。该配置启用每显示器 DPI 感知，浮窗会为当前缩放比例重新绘制抗锯齿文字。首次从某个路径运行时，程序会为当前 Windows 用户把该 EXE 的高 DPI 缩放替代设为「应用程序」，需要应用变更时会自行重启一次。以后从该路径启动会保留用户在属性中做的调整。
+EXE 内置 WinForms 配置及每显示器 DPI 感知声明，浮窗会为当前缩放比例重新绘制抗锯齿文字。首次从某个路径运行时，程序会为当前 Windows 用户把该 EXE 的高 DPI 缩放替代设为「应用程序」，需要应用变更时会自行重启一次。以后从该路径启动会保留用户在属性中做的调整。
 
 在「浮窗外观 → 字体」可从当前 Windows 已安装的字体中选择。修改后立即预览，点「保存并锁定」记住选择，取消可恢复之前的设置。
 
@@ -38,7 +40,7 @@ GPU {gpu} · CPU {cpu}
 
 ## 构建
 
-在 macOS 上可用下列脚本重复构建 x64 Windows GUI 包。依次传入本机 dotnet、Roslyn 的 csc.dll、.NET Framework 4.8 引用程序集目录，以及包含 PresentMon.exe 和许可证的目录。脚本会运行显示逻辑测试，再从根 package.json 取版本号，嵌入 manifest 和图标，输出 ZIP 到 out/。Windows 运行时使用系统 .NET Framework 4.8。
+在 macOS 上可用下列脚本构建 Windows x64 单文件版。依次传入本机 dotnet、Roslyn 的 csc.dll、.NET Framework 4.8 引用程序集目录，以及包含 `PresentMon.exe` 和 `PresentMon-LICENSE.txt` 的目录。脚本运行测试、从根 `package.json` 取版本号，并将 EXE 输出到 `out/`。可用 `FRAME_METER_WINDOWS_OUTPUT_DIR` 指定输出目录。
 
 ```sh
 bash windows-lite/build.sh /path/to/dotnet /path/to/csc.dll /path/to/net48 /path/to/presentmon
