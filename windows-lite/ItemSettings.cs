@@ -39,6 +39,11 @@ internal sealed class ItemSettings
             int index = list.SelectedIndex;
             if (index < 0) return;
             items.RemoveAt(index);
+            if (items.Count == 0) {
+                filling = true;
+                enabled.Checked = false;
+                filling = false;
+            }
             RefreshList(Math.Min(index, items.Count - 1));
             Changed?.Invoke();
         });
@@ -104,7 +109,7 @@ internal sealed class ItemSettings
     internal void Restore(DisplayProfile profile)
     {
         filling = true;
-        enabled.Checked = profile.UseItems;
+        enabled.Checked = profile.HasIndependentItems;
         items = DisplayProfile.CopyItems(profile.Items);
         filling = false;
         RefreshList(items.Count != 0 ? 0 : -1);
@@ -248,7 +253,7 @@ internal sealed class PresetSettings
             if (dialog.ShowDialog(choices.FindForm()) != DialogResult.OK || Capture == null) return;
             try {
                 byte[] data = PortablePreset.Encode(Capture(), "Frame Meter Display");
-                File.WriteAllBytes(dialog.FileName, data);
+                SettingsStore.WriteAtomically(dialog.FileName, output => output.Write(data, 0, data.Length));
                 status.Text = "已导出当前显示草稿。";
             } catch (InvalidDataException error) { status.Text = error.Message; }
               catch (IOException error) { status.Text = error.Message; }

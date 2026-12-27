@@ -42,6 +42,10 @@ GPU {gpu} · CPU {cpu}
 bash windows-lite/build.sh /path/to/dotnet /path/to/csc.dll /path/to/net48 /path/to/presentmon
 ```
 
+设置 `FRAME_METER_WINDOWS_OUTPUT_DIR=out/windows-settings-review` 可将新包构建到独立目录。
+
+如果设置文件损坏或当前版本无法识别，程序会用默认设置启动并在面板提示。保存时会显示原文件的位置并保留其内容。先备份并移走原文件，再保存当前草稿。移除最后一个独立显示项时，浮窗回到普通模板或指标显示。
+
 ## 采集状态与恢复
 
 「游戏采集」显示目标未运行、等待首帧、采集中、暂时无新帧、采集器退出和启动失败等状态。超过 1.5 秒没有新帧时，浮窗用横线表示当前 FPS 不可用，恢复后重新积累 1% Low 样本。短暂静止或切出游戏会继续等待。采集器异常退出或输出中断时会自动重试，从 1 秒逐步延长到最多 30 秒。

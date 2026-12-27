@@ -36,7 +36,7 @@ internal static class OverlayStyle
                 float maxText = paths.Max(path => path.GetBounds().Width);
                 float maxTextHeight = paths.Max(path => path.GetBounds().Height);
                 float lineHeight = Math.Max(maxTextHeight, em * 1.16f);
-                if (options.UseItems)
+                if (options.HasIndependentItems)
                     return RenderItems(options, entries, paths, edge, scale, padding, gap, stroke, columnWidth,
                         maxText, lineHeight, em, ink, accent, panel, editing);
                 int columns = mode == OverlayMode.Dashboard ? Math.Min(entries.Count, Clamp(options.Columns, 1, 4)) : 1;

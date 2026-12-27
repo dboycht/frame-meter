@@ -73,7 +73,58 @@ static class DisplayTests
         }
         CheckPortablePreset();
         CheckCaptureLifecycle();
+        CheckSettingsRecovery();
         Console.WriteLine(checks + " cross-platform Windows Lite display checks passed.");
+    }
+
+    static void CheckSettingsRecovery()
+    {
+        string directory = Path.Combine(".tmp", "windows-lite-build", Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(directory, "settings.xml");
+        var store = new SettingsStore(path);
+        try {
+            Check(store.Load(out var warning).Cpu && warning == null && !Directory.Exists(directory), "Missing settings use defaults without writing");
+            var settings = new Options { FontSize = 24, X = 40, UseItems = true };
+            var fallback = new DisplayTemplate(settings).Render(new LiveMetrics { Cpu = 45 });
+            Check(fallback.Any(row => row.Text == "CPU: 45%") && !settings.Snapshot().UseItems,
+                "An empty independent layout falls back to the standard rows");
+            settings.Items.Add(new DisplayItem { Template = "{cpu}", Appearance = ItemAppearance.Bars });
+            store.Save(settings);
+            settings.FontSize = 30;
+            store.Save(settings);
+            Options restored = store.Load(out warning);
+            Check(warning == null && restored.FontSize == 30 && restored.X == 40 &&
+                restored.Items[0].Appearance == ItemAppearance.Bars, "Atomic replacement retains valid settings and display items");
+            byte[] good = File.ReadAllBytes(path);
+            try {
+                SettingsStore.WriteAtomically(path, stream => {
+                    stream.WriteByte(42);
+                    throw new IOException("synthetic write failure");
+                });
+                Check(false, "Interrupted write must fail");
+            } catch (IOException) {
+                Check(File.ReadAllBytes(path).SequenceEqual(good) && !Directory.EnumerateFiles(directory, "*.tmp").Any(),
+                    "Interrupted writes preserve previous bytes and remove temporary files");
+            }
+            foreach (string content in new[] {
+                "<Options><FontSize>42",
+                "<Options><DisplayMode>FutureLayout</DisplayMode></Options>",
+                "<Options/> trailing",
+                "<!DOCTYPE Options [<!ENTITY extra 'value'>]><Options><CpuLabel>&extra;</CpuLabel></Options>"
+            }) {
+                byte[] original = Encoding.UTF8.GetBytes(content);
+                File.WriteAllBytes(path, original);
+                Check(store.Load(out warning).FontSize == 18 && warning != null, "Malformed XML produces a visible warning and defaults");
+                try {
+                    store.Save(settings);
+                    Check(false, "Saving must reject unreadable settings");
+                } catch (InvalidDataException) {
+                    Check(File.ReadAllBytes(path).SequenceEqual(original), "Unreadable settings are preserved byte-for-byte");
+                }
+            }
+        } finally {
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
+        }
     }
 
     sealed class TestChild : ICaptureChild

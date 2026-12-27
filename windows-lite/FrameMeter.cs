@@ -9,7 +9,6 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
-using System.Xml.Serialization;
 
 static class Native
 {
@@ -278,8 +277,9 @@ sealed class FrameMeter : ApplicationContext
     readonly Icon appIcon;
     static readonly string ConfigPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FrameMeterLite", "settings.xml");
-    static readonly XmlSerializer Serializer = new XmlSerializer(typeof(Options));
-    Options options = Load();
+    static readonly SettingsStore Store = new SettingsStore(ConfigPath);
+    Options options;
+    string settingsWarning;
     DisplayTemplate display;
     PreviewSurface settingsPreview;
     long lastIdle, lastTotal;
@@ -306,17 +306,9 @@ sealed class FrameMeter : ApplicationContext
         }
     }
 
-    static Options Load()
-    {
-        try {
-            using (var input = File.OpenRead(ConfigPath)) return (Options)Serializer.Deserialize(input);
-        } catch (IOException) { return new Options(); }
-        catch (InvalidOperationException) { return new Options(); }
-        catch (UnauthorizedAccessException) { return new Options(); }
-    }
-
     public FrameMeter()
     {
+        options = Store.Load(out settingsWarning);
         var area = Screen.PrimaryScreen.WorkingArea;
         var position = new Point(options.X, options.Y);
         overlay.Location = Screen.AllScreens.Any(screen => screen.WorkingArea.Contains(position))
@@ -502,6 +494,9 @@ sealed class FrameMeter : ApplicationContext
 
         var fields = window.Page("浮窗外观");
         Action<string, Control> row = (name, control) => SettingsShell.Row(fields, name, control);
+        if (settingsWarning != null) row("设置文件", new Label {
+            Text = "已用默认设置启动。保存前请检查原设置文件。", AutoSize = true
+        });
         row("显示样式", mode);
         row("背景", textOnly);
         row("字体", font);
@@ -710,15 +705,13 @@ sealed class FrameMeter : ApplicationContext
                 return;
             }
             try {
-                Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath));
-                string pending = ConfigPath + ".tmp";
-                using (var output = File.Create(pending)) Serializer.Serialize(output, options);
-                if (File.Exists(ConfigPath)) File.Replace(pending, ConfigPath, null);
-                else File.Move(pending, ConfigPath);
-            } catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) {
+                Store.Save(options);
+            } catch (Exception ex) when (ex is InvalidDataException || ex is IOException || ex is UnauthorizedAccessException ||
+                                         ex is InvalidOperationException) {
                 MessageBox.Show(window, ex.Message, "保存失败");
                 return;
             }
+            settingsWarning = null;
             committed = true;
             if (!string.Equals(saved.ProcessName, options.ProcessName, StringComparison.OrdinalIgnoreCase)) {
                 history.Clear();

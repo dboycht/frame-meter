@@ -37,7 +37,9 @@ printf '[assembly: System.Reflection.AssemblyFileVersion("%s.0")]\n[assembly: Sy
     "-out:$work/package/FrameMeterLite.exe" windows-lite/*.cs "$work/AssemblyVersion.cs"
 cp windows-lite/FrameMeterLite.exe.config windows-lite/README.md "$work/package/"
 cp "$presentmon/PresentMon.exe" "$presentmon/PresentMon-LICENSE.txt" "$work/package/"
-archive="out/frame-meter-$version-lite-windows-x64.zip"
+output_dir=${FRAME_METER_WINDOWS_OUTPUT_DIR:-out}
+mkdir -p "$output_dir"
+archive="$output_dir/frame-meter-$version-lite-windows-x64.zip"
 ditto -c -k --norsrc --noextattr "$work/package" "$archive"
 unzip -tq "$archive"
 file "$work/package/FrameMeterLite.exe"

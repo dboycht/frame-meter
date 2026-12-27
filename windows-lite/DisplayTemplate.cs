@@ -50,7 +50,7 @@ internal sealed class DisplayTemplate
     internal DisplayTemplate(Options options)
     {
         this.options = options;
-        items = options.UseItems ? DisplayProfile.CopyItems(options.Items) : null;
+        items = options.HasIndependentItems ? DisplayProfile.CopyItems(options.Items) : null;
         string input = options.DisplayText ?? "";
         if (input.Length > MaxTemplateLength) input = input.Substring(0, MaxTemplateLength);
         lines = input.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n').Take(MaxRows).ToArray();

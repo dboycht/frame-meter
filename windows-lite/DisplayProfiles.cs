@@ -53,6 +53,7 @@ public class DisplayProfile
     public int Background = Color.FromArgb(27, 31, 38).ToArgb(), BackgroundOpacity = 92;
     public bool UseItems;
     public List<DisplayItem> Items = new List<DisplayItem>();
+    internal bool HasIndependentItems { get { return UseItems && Items != null && Items.Exists(item => item != null); } }
     public string[] ForeignMetrics = new string[0];
     public bool? PortableHistory;
     public int? PortableHistoryLength;
@@ -83,7 +84,7 @@ public class DisplayProfile
         target.DisplayMode = DisplayMode; target.TextAlignment = TextAlignment; target.DisplayText = DisplayText;
         target.PanelWidth = PanelWidth; target.Columns = Columns; target.Spacing = Spacing; target.Padding = Padding;
         target.Decimals = Decimals; target.Accent = Accent; target.Background = Background; target.BackgroundOpacity = BackgroundOpacity;
-        target.UseItems = UseItems; target.Items = CopyItems(Items);
+        target.UseItems = HasIndependentItems; target.Items = CopyItems(Items);
         target.ForeignMetrics = (string[])(ForeignMetrics ?? new string[0]).Clone();
         target.PortableHistory = PortableHistory;
         target.PortableHistoryLength = PortableHistoryLength;
