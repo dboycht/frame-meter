@@ -75,9 +75,72 @@ static class DisplayTests
         CheckItemGrid();
         CheckAutomaticTemplateAndElevation();
         CheckCaptureLifecycle();
+        CheckWindowCapture();
         CheckSettingsRecovery();
         CheckGeneralSettings();
         Console.WriteLine(checks + " cross-platform Windows Lite display checks passed.");
+    }
+
+    static void CheckWindowCapture()
+    {
+        var first = new WindowTarget(new IntPtr(10), 100);
+        var second = new WindowTarget(new IntPtr(20), 200);
+        var none = default(WindowTarget);
+        var focused = new CaptureSelection(CaptureMode.Persistent);
+        Check(focused.Probe(first, second, false).Equals(first), "Persistent starts with the foreground window");
+        focused.Observe(first, false);
+        Check(focused.Current.IsEmpty, "A window without frames is not captured");
+        focused.Observe(first, true);
+        Check(focused.Probe(second, second, true).IsEmpty && focused.Current.Equals(first),
+            "Persistent keeps its window when another window opens or focus changes");
+        focused.Observe(none, false);
+        Check(focused.Current.Equals(first), "Temporary inactivity does not release the persistent target");
+        Check(focused.Probe(none, second, false).Equals(second) && focused.Current.IsEmpty,
+            "Closing a persistent target probes the pointer window");
+        Check(focused.Probe(first, second, false).Equals(second), "Replacement keeps waiting under the pointer");
+        focused.Observe(second, true);
+        Check(focused.Current.Equals(second), "Persistent switches after the old window closes");
+
+        var follow = new CaptureSelection(CaptureMode.Pointer);
+        follow.Observe(follow.Probe(second, first, false), true);
+        follow.Observe(follow.Probe(second, second, true), false);
+        Check(follow.Current.Equals(first), "Pointer preserves the target over a window with no usable frames");
+        follow.Observe(follow.Probe(first, second, true), true);
+        Check(follow.Current.Equals(second), "Pointer switches to a window with usable frames");
+        follow.Observe(follow.Probe(first, none, true), false);
+        Check(follow.Current.Equals(second), "Pointer over the desktop does not switch the target");
+
+        var processes = new Dictionary<uint, List<uint>> { { 100, new List<uint> { 101, 102 } },
+            { 101, new List<uint> { 103 } }, { 103, new List<uint> { 101 } } };
+        var firstScope = WindowProcessMap.Descendants(100, processes);
+        var secondScope = new HashSet<uint> { 200 };
+        Check(firstScope.SetEquals(new uint[] { 100, 101, 102, 103 }), "A browser's renderer descendants are eligible");
+        long time = 1000;
+        int launches = 0;
+        Action<string> emit = null;
+        using (var capture = new FrameCapture(() => time, _ => false, (target, output, error) => {
+            Check(target == null, "Automatic capture uses an unfiltered single collector");
+            launches++;
+            emit = output;
+            return new TestChild();
+        })) {
+            capture.StartWindowCapture();
+            capture.Watch(firstScope, secondScope);
+            emit("Application,ProcessID,SwapChainAddress,msBetweenDisplayChange,Dropped");
+            emit("browser.exe,103,0x1,10,0");
+            emit("game.exe,200,0x1,20,0");
+            emit("background.exe,999,0x1,5,0");
+            Check(capture.HasFrames(firstScope) && !capture.HasFrames(new HashSet<uint> { 999 }),
+                "Only watched processes with valid frame events qualify");
+            Check(capture.Read(false, out _, firstScope) == 100 && capture.Read(false, out _, secondScope) == 50,
+                "Read selects only frames from the current window process group");
+            capture.Watch(secondScope, null);
+            capture.StartWindowCapture();
+            Check(launches == 1 && !capture.HasFrames(firstScope), "Switching targets reuses the collector and discards unwatched frames");
+            time = 2501;
+            Check(!capture.HasFrames(secondScope) && capture.Read(true, out var low, secondScope) == null && low == null,
+                "A paused window has no fresh FPS or 1% low");
+        }
     }
 
     static void CheckGeneralSettings()
@@ -176,9 +239,11 @@ static class DisplayTests
             store.Save(settings);
             settings.FontSize = 30;
             settings.Language = "en";
+            settings.CaptureMode = CaptureMode.Pointer;
             store.Save(settings);
             Options restored = store.Load(out warning);
             Check(warning == null && restored.FontSize == 30 && restored.X == 40 && restored.ItemColumns == 4 && restored.Language == "en" &&
+                restored.CaptureMode == CaptureMode.Pointer &&
                 restored.Items[0].Appearance == ItemAppearance.Bars, "Atomic replacement retains valid settings and display items");
             byte[] good = File.ReadAllBytes(path);
             try {

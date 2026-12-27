@@ -106,7 +106,7 @@ GPU 占用	GPU load
 当前以普通权限运行，游戏帧率采集可能受限。是否以管理员身份重新启动？	Running without elevation may limit game capture. Restart as administrator?
 选「否」可以继续使用。	Select No to continue.
 当前无显示项	No display items
-当前采集的游戏进程名	Current game process
+当前采集目标（窗口名或进程名）	Current capture target (window or process name)
 性能浮窗	Performance overlay
 恢复自动	Restore automatic
 恢复默认色	Reset colors
@@ -264,3 +264,15 @@ Windows 未启动管理员实例。	Windows did not launch the elevated instance
 正在预览「{0}」。	Previewing “{0}”.
 已加入「{0}」，点保存后写入。	Added “{0}”. Save to keep it.
 已从草稿移除「{0}」。取消可恢复。	Removed “{0}” from the draft. Cancel to restore.
+帧率采集	Frame capture
+采集模式	Capture mode
+手动指定进程	Manual process
+持久性探测	Persistent capture
+跟随指针	Follow pointer
+可捕获类	Capturable
+非捕获类	Non-capturable
+等待可捕获类窗口出帧	Waiting for frames from a capturable window
+当前目标暂无新帧	No new frames from the current target
+锁定首次出帧的前台可捕获类窗口。切到后台仍保留目标，关闭后再查找指针下的可捕获类窗口。	Lock onto the first foreground window that presents frames. Keep it in the background and look under the pointer once it closes.
+采集输入的进程，也可拖动拾取器选择窗口。	Capture the entered process or drag the picker onto a window.
+指针移动到有有效帧的窗口后切换。经过非捕获类窗口时保留原目标。	Switch when the window under the pointer presents frames. Keep the current target over non-capturable windows.

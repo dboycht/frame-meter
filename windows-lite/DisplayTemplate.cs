@@ -26,6 +26,7 @@ internal sealed class OverlayRow
 
 internal sealed class LiveMetrics
 {
+    internal string CapturedApplication;
     internal double? Cpu, Fps, Low, Ram, Gpu;
     internal ulong? RamUsed, RamTotal, Dedicated, Shared;
 }
@@ -57,7 +58,7 @@ internal sealed class DisplayTemplate
         new Placeholder("ram_capacity", UiLanguage.Text("已用系统内存 / 总量")),
         new Placeholder("vram", UiLanguage.Text("已用专用显存")),
         new Placeholder("shared_vram", UiLanguage.Text("已用共享显存")),
-        new Placeholder("game", UiLanguage.Text("当前采集的游戏进程名"))
+        new Placeholder("game", UiLanguage.Text("当前采集目标（窗口名或进程名）"))
     };
     static readonly string[] MacMetrics = { "battery", "disk", "down", "up" };
     internal const string DefaultText = "CPU: {cpu} GPU: {gpu}\r\nFPS: {fps_number} 1% Low: {low}\r\nRAM: {ram} DRAM: {vram}";
@@ -123,7 +124,8 @@ internal sealed class DisplayTemplate
             { "gpu", Numeric("GPU", data.Gpu, "%", 100) },
             { "vram", Capacity(UiLanguage.Text("显存"), data.Dedicated) },
             { "shared_vram", Capacity(UiLanguage.Text("共享显存"), data.Shared) },
-            { "game", Plain(UiLanguage.Text("游戏"), string.IsNullOrEmpty(options.ProcessName) ? "—" : options.ProcessName) }
+            { "game", Plain(UiLanguage.Text("游戏"), string.IsNullOrEmpty(data.CapturedApplication ?? options.ProcessName)
+                ? "—" : data.CapturedApplication ?? options.ProcessName) }
         };
         foreach (string key in MacMetrics) values.Add(key, new OverlayRow { Label = key, Value = "—", Numeric = true });
         if (items != null) {

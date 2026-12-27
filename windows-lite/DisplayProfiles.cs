@@ -95,6 +95,7 @@ public class DisplayProfile
 
 public sealed class Options : DisplayProfile
 {
+    public CaptureMode CaptureMode;
     public string Language = "";
     public string ProcessName = "";
     public int Target = 144, RefreshInterval = 350;

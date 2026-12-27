@@ -32,7 +32,16 @@ sealed class FrameCapture : IDisposable
     readonly Func<long> now;
     readonly Func<string, bool> targetExists;
     readonly StartCapture launch;
-    readonly Dictionary<string, Queue<Tuple<long, double>>> streams = new Dictionary<string, Queue<Tuple<long, double>>>();
+    sealed class FrameStream
+    {
+        internal uint Pid;
+        internal long LastFrame;
+        internal readonly Queue<Tuple<long, double>> Frames = new Queue<Tuple<long, double>>();
+    }
+    readonly Dictionary<string, FrameStream> streams = new Dictionary<string, FrameStream>();
+    HashSet<uint> watchedProcesses;
+    HashSet<uint> watchedCurrent, watchedCandidate;
+    bool watchingAllProcesses;
     const int MaxStreams = 64, MaxFramesPerStream = 12000;
     Dictionary<string, int> columns;
     ICaptureChild process;
@@ -42,6 +51,7 @@ sealed class FrameCapture : IDisposable
     int delay = 1000;
     bool present, outputClosed, stopping, disposed;
     internal int Revision { get; private set; }
+    internal bool IsRunning { get { return process != null && !stopping && !process.HasExited; } }
     public string Status { get; private set; } = UiLanguage.Text("请填写游戏进程名");
 
     internal FrameCapture() : this(CreateClock(), CaptureChild.TargetExists, CaptureChild.Start) { }
@@ -59,17 +69,42 @@ sealed class FrameCapture : IDisposable
         this.launch = launch;
     }
 
-    public void Start(string target)
+    public void Start(string target) { StartSource((target ?? "").Trim()); }
+    internal void StartWindowCapture() { StartSource(null); }
+
+    void StartSource(string target)
     {
-        target = (target ?? "").Trim();
         if (disposed || string.Equals(this.target, target, StringComparison.OrdinalIgnoreCase)) return;
         Stop();
         this.target = target;
+        lock (streams) {
+            watchingAllProcesses = target == null;
+            watchedProcesses = watchedCurrent = watchedCandidate = null;
+        }
         failure = "";
         present = false;
         delay = 1000;
         nextProbe = nextAttempt = now();
         Tick();
+    }
+
+    internal void Watch(HashSet<uint> current, HashSet<uint> candidate)
+    {
+        if (ReferenceEquals(watchedCurrent, current) && ReferenceEquals(watchedCandidate, candidate)) return;
+        watchedCurrent = current;
+        watchedCandidate = candidate;
+        // Copy only when two windows need to be watched at the same time.
+        var scope = current ?? candidate;
+        if (current != null && candidate != null && !ReferenceEquals(current, candidate)) {
+            scope = new HashSet<uint>(current);
+            scope.UnionWith(candidate);
+        }
+        lock (streams) {
+            watchedProcesses = scope;
+            foreach (string key in streams.Keys.ToArray()) {
+                if (scope?.Contains(streams[key].Pid) != true) streams.Remove(key);
+            }
+        }
     }
 
     internal static bool ValidTarget(string target)
@@ -87,11 +122,11 @@ sealed class FrameCapture : IDisposable
             nextAttempt = current + 1000;
         }
         if (stopping) { Status = UiLanguage.Text("正在关闭上一轮采集器"); return; }
-        if (target.Length == 0) { Status = UiLanguage.Text("请填写游戏进程名"); return; }
-        if (!ValidTarget(target)) { Status = UiLanguage.Text("请输入游戏的 .exe 文件名"); return; }
+        if (target == "") { Status = UiLanguage.Text("请填写游戏进程名"); return; }
+        if (target != null && !ValidTarget(target)) { Status = UiLanguage.Text("请输入游戏的 .exe 文件名"); return; }
 
         if (current >= nextProbe) {
-            present = targetExists(target);
+            present = target == null || targetExists(target);
             nextProbe = current + 1000;
         }
         if (!present) {
@@ -160,6 +195,14 @@ sealed class FrameCapture : IDisposable
 
     void Ingest(string line)
     {
+        if (watchingAllProcesses && columns != null && columns.TryGetValue("ProcessID", out int column) &&
+            column == 1 && !line.StartsWith("\"", StringComparison.Ordinal) &&
+            !line.StartsWith("Application", StringComparison.Ordinal) && !line.StartsWith("\uFEFFApplication", StringComparison.Ordinal)) {
+            if (watchedProcesses == null) return;
+            Match field = Csv.Match(line).NextMatch();
+            if (!uint.TryParse(field.Groups[1].Success ? field.Groups[1].Value : field.Groups[2].Value, out var candidate) ||
+                !watchedProcesses.Contains(candidate)) return;
+        }
         var values = Csv.Matches(line).Cast<Match>().Select(match => match.Groups[1].Success
             ? match.Groups[1].Value.Replace("\"\"", "\"") : match.Groups[2].Value).ToArray();
         if (values.Length == 0) return;
@@ -172,25 +215,28 @@ sealed class FrameCapture : IDisposable
         double duration;
         if (!double.TryParse(time, NumberStyles.Float, CultureInfo.InvariantCulture, out duration) ||
             double.IsInfinity(duration) || !(duration > 0) || Field(values, "Dropped") == "1") return;
-        string pid = Field(values, "ProcessID"), chain = Field(values, "SwapChainAddress");
-        if (pid.Length == 0 || chain.Length == 0) return;
+        string chain = Field(values, "SwapChainAddress");
+        if (!uint.TryParse(Field(values, "ProcessID"), out uint pid) || chain.Length == 0 ||
+            (watchingAllProcesses && watchedProcesses?.Contains(pid) != true)) return;
         long received = now();
         if (lastFrame >= 0 && received - lastFrame > 1500) streams.Clear();
         if (received >= nextPrune) Prune(received);
         string key = pid + ":" + chain;
-        if (!streams.TryGetValue(key, out var frames)) {
+        if (!streams.TryGetValue(key, out var stream)) {
             if (streams.Count >= MaxStreams) return;
-            streams[key] = frames = new Queue<Tuple<long, double>>();
+            streams[key] = stream = new FrameStream { Pid = pid };
         }
+        if (received - stream.LastFrame > 1500) stream.Frames.Clear();
+        stream.LastFrame = received;
         lastFrame = received;
-        if (frames.Count == MaxFramesPerStream) frames.Dequeue();
-        frames.Enqueue(Tuple.Create(received, duration));
+        if (stream.Frames.Count == MaxFramesPerStream) stream.Frames.Dequeue();
+        stream.Frames.Enqueue(Tuple.Create(received, duration));
     }
 
     void Prune(long current)
     {
         foreach (string key in streams.Keys.ToArray()) {
-            var queue = streams[key];
+            var queue = streams[key].Frames;
             while (queue.Count > 0 && queue.Peek().Item1 < current - 5000) queue.Dequeue();
             if (queue.Count == 0) streams.Remove(key);
         }
@@ -209,7 +255,17 @@ sealed class FrameCapture : IDisposable
         return Read(false, out unused);
     }
 
-    public double? Read(bool includeLow, out double? low)
+    internal bool HasFrames(HashSet<uint> processes)
+    {
+        if (processes == null) return false;
+        lock (streams) {
+            if (process == null || outputClosed || stopping || process.HasExited) return false;
+            long cutoff = now() - 1500;
+            return streams.Values.Any(stream => stream.LastFrame >= cutoff && processes.Contains(stream.Pid));
+        }
+    }
+
+    public double? Read(bool includeLow, out double? low, HashSet<uint> processes = null)
     {
         low = null;
         lock (streams) {
@@ -219,7 +275,9 @@ sealed class FrameCapture : IDisposable
             Queue<Tuple<long, double>> best = null;
             int mostRecent = 0;
             double recentSum = 0;
-            foreach (var queue in streams.Values) {
+            foreach (var stream in streams.Values) {
+                if (processes != null && !processes.Contains(stream.Pid)) continue;
+                var queue = stream.Frames;
                 int recent = 0;
                 double duration = 0;
                 foreach (var frame in queue) {
@@ -270,6 +328,9 @@ sealed class FrameMeter : ApplicationContext
 {
     readonly Overlay overlay = new Overlay();
     readonly FrameCapture capture = new FrameCapture();
+    readonly WindowProcessMap windowProcesses = new WindowProcessMap();
+    CaptureSelection selection;
+    HashSet<uint> activeProcesses;
     readonly GpuTelemetry gpu = new GpuTelemetry();
     readonly Timer timer = new Timer { Interval = 350 };
     readonly Dictionary<string, MetricHistory> history = new Dictionary<string, MetricHistory>(StringComparer.OrdinalIgnoreCase);
@@ -333,7 +394,7 @@ sealed class FrameMeter : ApplicationContext
         menu.Items.Add(UiLanguage.Text("关于 Frame Meter Lite"), null, (sender, e) => Settings(true));
         menu.Items.Add(UiLanguage.Text("退出"), null, (sender, e) => ExitThread());
         tray = new NotifyIcon { Icon = appIcon, Text = "Frame Meter Lite", ContextMenuStrip = menu, Visible = true };
-        capture.Start(options.ProcessName);
+        StartCapture(options);
         timer.Tick += (sender, e) => Refresh(true);
         Refresh();
         timer.Start();
@@ -349,8 +410,9 @@ sealed class FrameMeter : ApplicationContext
     void Refresh(bool sampleHistory = false)
     {
         capture.Tick();
-        if (capture.Revision != captureRevision) {
-            foreach (string key in new[] { "fps", "fps_number", "fps_percent", "low" }) history.Remove(key);
+        bool targetChanged = UpdateCaptureTarget();
+        if (capture.Revision != captureRevision || targetChanged) {
+            ClearFrameHistory();
             captureRevision = capture.Revision;
         }
         var metrics = new LiveMetrics();
@@ -363,8 +425,12 @@ sealed class FrameMeter : ApplicationContext
             lastTotal = total;
         }
         bool readLow = options.LowFps || display.Uses("low");
-        if (options.Fps || readLow || display.Uses("fps", "fps_number", "fps_percent")) {
-            metrics.Fps = capture.Read(readLow, out metrics.Low);
+        if (selection.Mode != CaptureMode.Manual && display.Uses("game")) {
+            metrics.CapturedApplication = selection.Current.IsEmpty ? "" : WindowProcessMap.Title(selection.Current);
+        }
+        if ((selection.Mode == CaptureMode.Manual || activeProcesses != null) &&
+            (options.Fps || readLow || display.Uses("fps", "fps_number", "fps_percent"))) {
+            metrics.Fps = capture.Read(readLow, out metrics.Low, activeProcesses);
         }
         if (options.Ram || options.RamCapacity || display.Uses("ram", "ram_capacity", "ram_total", "ram_used")) {
             var info = new Native.MemoryStatus { Length = (uint)Marshal.SizeOf(typeof(Native.MemoryStatus)) };
@@ -383,6 +449,44 @@ sealed class FrameMeter : ApplicationContext
         var rows = display.Render(metrics, history, sampleHistory);
         if (!picking) overlay.Display(rows);
         if (settingsPreview != null) settingsPreview.UpdateView(options, rows);
+    }
+
+    void ClearFrameHistory()
+    {
+        foreach (string key in new[] { "fps", "fps_number", "fps_percent", "low" }) history.Remove(key);
+    }
+
+    void StartCapture(Options settings)
+    {
+        selection = new CaptureSelection(settings.CaptureMode);
+        activeProcesses = null;
+        ClearFrameHistory();
+        if (selection.Mode == CaptureMode.Manual) capture.Start(settings.ProcessName);
+        else capture.StartWindowCapture();
+    }
+
+    bool UpdateCaptureTarget()
+    {
+        if (selection.Mode == CaptureMode.Manual || picking) return false;
+        WindowTarget previous = selection.Current;
+        bool exists = WindowProcessMap.Exists(previous);
+        var foreground = previous.IsEmpty && selection.Mode == CaptureMode.Persistent ? WindowProcessMap.Foreground() : default(WindowTarget);
+        var pointer = selection.Mode == CaptureMode.Pointer || !exists
+            ? WindowProcessMap.UnderPointer(Cursor.Position) : default(WindowTarget);
+        var candidate = selection.Probe(foreground, pointer, exists);
+        var candidateProcesses = windowProcesses.Scope(candidate);
+        selection.Observe(candidate, capture.HasFrames(candidateProcesses));
+        activeProcesses = windowProcesses.Scope(selection.Current);
+        capture.Watch(activeProcesses, candidateProcesses);
+        return !previous.Equals(selection.Current);
+    }
+
+    string CaptureStatus()
+    {
+        if (selection.Mode == CaptureMode.Manual || !capture.IsRunning) return capture.Status;
+        if (selection.Current.IsEmpty) return UiLanguage.Text("等待可捕获类窗口出帧");
+        return WindowProcessMap.Title(selection.Current) + " · " +
+            UiLanguage.Text(capture.HasFrames(activeProcesses) ? "正在采集帧率" : "当前目标暂无新帧");
     }
 
     protected override void ExitThreadCore()
@@ -551,7 +655,25 @@ sealed class FrameMeter : ApplicationContext
         row(UiLanguage.Text("小数位"), decimals);
         row(UiLanguage.Text("刷新间隔（ms）"), interval);
 
-        fields = window.Page(UiLanguage.Text("游戏采集"));
+        fields = window.Page(UiLanguage.Text("帧率采集"));
+        var captureMode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        captureMode.Items.AddRange(new object[] { UiLanguage.Text("手动指定进程"),
+            UiLanguage.Text("持久性探测"), UiLanguage.Text("跟随指针") });
+        captureMode.SelectedIndex = (int)saved.CaptureMode;
+        row(UiLanguage.Text("采集模式"), captureMode);
+        var captureModeHint = new Label { AutoSize = true, MaximumSize = new Size(385, 0) };
+        row("", captureModeHint);
+        Action updateCaptureMode = () => {
+            bool manual = captureMode.SelectedIndex == (int)CaptureMode.Manual;
+            processes.Enabled = manual;
+            pickStatus.Visible = manual;
+            captureModeHint.Text = UiLanguage.Text(captureMode.SelectedIndex == (int)CaptureMode.Persistent
+                ? "锁定首次出帧的前台可捕获类窗口。切到后台仍保留目标，关闭后再查找指针下的可捕获类窗口。"
+                : manual ? "采集输入的进程，也可拖动拾取器选择窗口。"
+                : "指针移动到有有效帧的窗口后切换。经过非捕获类窗口时保留原目标。");
+        };
+        captureMode.SelectedIndexChanged += (sender, e) => updateCaptureMode();
+        updateCaptureMode();
         row(UiLanguage.Text("游戏进程名"), processes);
         row("", pickStatus);
         row(UiLanguage.Text("采集状态"), status);
@@ -585,6 +707,7 @@ sealed class FrameMeter : ApplicationContext
             if (applyingPreset) return;
             options = new Options {
                 Language = languageCodes[languages.SelectedIndex],
+                CaptureMode = (CaptureMode)captureMode.SelectedIndex,
                 TextOnly = textOnly.Checked, Cpu = cpu.Checked, Ram = ram.Checked, Fps = fps.Checked,
                 LowFps = lowFps.Checked, Gpu = gpuLoad.Checked, DedicatedGpuMemory = dedicated.Checked,
                 SharedGpuMemory = shared.Checked, RamCapacity = ramCapacity.Checked,
@@ -756,12 +879,12 @@ sealed class FrameMeter : ApplicationContext
         };
 
         var statusTimer = new Timer { Interval = 500 };
-        statusTimer.Tick += (sender, e) => status.Text = capture.Status;
+        statusTimer.Tick += (sender, e) => status.Text = CaptureStatus();
         statusTimer.Start();
         bool committed = false;
         save.Click += (sender, e) => {
             string target = process.Text.Trim();
-            if (target.Length > 0 && !FrameCapture.ValidTarget(target)) {
+            if (captureMode.SelectedIndex == (int)CaptureMode.Manual && target.Length > 0 && !FrameCapture.ValidTarget(target)) {
                 MessageBox.Show(window, UiLanguage.Text("请输入任务管理器里显示的 .exe 文件名。"), UiLanguage.Text("游戏进程"));
                 return;
             }
@@ -790,10 +913,9 @@ sealed class FrameMeter : ApplicationContext
             tray.ContextMenuStrip.Items[1].Text = UiLanguage.Text("关于 Frame Meter Lite");
             tray.ContextMenuStrip.Items[2].Text = UiLanguage.Text("退出");
             committed = true;
-            if (!string.Equals(saved.ProcessName, options.ProcessName, StringComparison.OrdinalIgnoreCase)) {
-                history.Clear();
-                capture.Start(options.ProcessName);
-            }
+            if (saved.CaptureMode != options.CaptureMode ||
+                (options.CaptureMode == CaptureMode.Manual &&
+                    !string.Equals(saved.ProcessName, options.ProcessName, StringComparison.OrdinalIgnoreCase))) StartCapture(options);
             window.Close();
         };
         cancel.Click += (sender, e) => window.Close();

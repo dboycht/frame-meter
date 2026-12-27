@@ -53,11 +53,12 @@ internal sealed class CaptureChild : ICaptureChild
 
     internal static ICaptureChild Start(string target, Action<string> line, Action<string> error)
     {
-        if (!FrameCapture.ValidTarget(target)) throw new InvalidOperationException("无效的采集目标。");
+        if (target != null && !FrameCapture.ValidTarget(target)) throw new InvalidOperationException("无效的采集目标。");
         string session = "FrameMeterLite-" + Guid.NewGuid().ToString("N");
+        string filter = target == null ? "" : " --process_name \"" + target + "\"";
         var process = new Process {
-            StartInfo = Command("--session_name " + session + " --process_name \"" + target +
-                "\" --output_stdout --no_console_stats --no_track_input --no_track_gpu --exclude_dropped --v1_metrics", true)
+            StartInfo = Command("--session_name " + session + filter +
+                " --output_stdout --no_console_stats --no_track_input --no_track_gpu --exclude_dropped --v1_metrics", true)
         };
         var child = new CaptureChild(process, session);
         process.ErrorDataReceived += (sender, args) => error(args.Data);
