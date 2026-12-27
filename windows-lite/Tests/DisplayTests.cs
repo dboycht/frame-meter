@@ -1,4 +1,5 @@
 using System;
+using System.Drawing;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -73,6 +74,7 @@ static class DisplayTests
         }
         CheckPortablePreset();
         CheckItemGrid();
+        CheckOverlayFrame();
         CheckAutomaticTemplateAndElevation();
         CheckCaptureLifecycle();
         CheckWindowCapture();
@@ -292,6 +294,34 @@ static class DisplayTests
             "Four columns fit a narrow panel and wrap the fifth item");
     }
 
+    static void CheckOverlayFrame()
+    {
+        var screen = new Rectangle(-1600, -120, 1600, 1000);
+        var upper = new Rectangle(-1450, 20, 450, 120);
+        var lower = new Rectangle(-1450, 620, 450, 120);
+        var below = new OverlayFrame(upper, screen, 1.5f);
+        var above = new OverlayFrame(lower, screen, 1.5f);
+        var upperContent = below.Content;
+        upperContent.Offset(below.Window.Location);
+        var lowerContent = above.Content;
+        lowerContent.Offset(above.Window.Location);
+        Check(upperContent == upper && lowerContent == lower && below.Handle.Top > below.Content.Bottom &&
+            above.Handle.Bottom < above.Content.Top, "The handle flips without changing content position on a secondary monitor");
+        Check(below.EdgeAt(below.Content.Location) == (ResizeEdge.Top | ResizeEdge.Left) &&
+            below.EdgeAt(new Point(below.Content.Right, below.Content.Bottom)) == (ResizeEdge.Right | ResizeEdge.Bottom) &&
+            below.EdgeAt(below.Handle.Location) == ResizeEdge.None, "Edges and corners resize while the detached handle moves the overlay");
+        Point moved = OverlayFrame.Resize(upper, new Point(-150, -60), ResizeEdge.Left | ResizeEdge.Top, 90, 1.5f,
+            out var width, out var height);
+        Check(width == 400 && height == 120 && moved.X + 600 == upper.Right && moved.Y + 180 == upper.Bottom,
+            "Dragging the top-left corner at 150% keeps the opposite corner fixed");
+        moved = OverlayFrame.Resize(upper, new Point(0, 100), ResizeEdge.Top, 90, 1.5f, out width, out height);
+        Check(!width.HasValue && height.HasValue && moved.X == upper.Left && moved.Y + 90 == upper.Bottom,
+            "Dragging the top edge preserves width and stops at content height");
+        moved = OverlayFrame.Resize(upper, new Point(4000, 30), ResizeEdge.Right | ResizeEdge.Bottom, 90, 1.5f,
+            out width, out height);
+        Check(width == 1920 && height == 100 && moved == upper.Location, "Bottom-right resizing preserves the content origin and width limit");
+    }
+
     static void CheckSettingsRecovery()
     {
         string directory = Path.Combine(".tmp", "windows-lite-build", Guid.NewGuid().ToString("N"));
@@ -338,10 +368,13 @@ static class DisplayTests
             settings.FontSize = 30;
             settings.Language = "en";
             settings.CaptureMode = CaptureMode.Pointer;
+            settings.FixedPanelWidth = true;
+            settings.PanelWidth = 800;
+            settings.PanelHeight = 200;
             store.Save(settings);
             Options restored = store.Load(out warning);
             Check(warning == null && restored.FontSize == 30 && restored.X == 40 && restored.ItemColumns == 4 && restored.Language == "en" &&
-                restored.CaptureMode == CaptureMode.Pointer &&
+                restored.CaptureMode == CaptureMode.Pointer && restored.FixedPanelWidth && restored.PanelWidth == 800 && restored.PanelHeight == 200 &&
                 restored.Items[0].Appearance == ItemAppearance.Bars, "Atomic replacement retains valid settings and display items");
             byte[] good = File.ReadAllBytes(path);
             try {

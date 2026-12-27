@@ -13,8 +13,9 @@ internal static class OverlayStyle
         FontStyle.Bold, FontStyle.Regular, FontStyle.Italic, FontStyle.Bold | FontStyle.Italic
     };
 
-    internal static Bitmap Render(Options options, IList<OverlayRow> rows, float scale, bool editing)
+    internal static Bitmap Render(Options options, IList<OverlayRow> rows, float scale, out int minimumHeight)
     {
+        minimumHeight = 0;
         scale = Math.Max(1, scale);
         float em = Clamp(options.FontSize, 10, 48) * scale * 96f / 72f;
         float padding = Clamp(options.Padding, 4, 32) * scale;
@@ -25,9 +26,11 @@ internal static class OverlayStyle
         Color panel = Color.FromArgb(Clamp(options.BackgroundOpacity, 20, 100) * 255 / 100,
             Color.FromArgb(options.Background));
         var mode = Enum.IsDefined(typeof(OverlayMode), options.DisplayMode) ? options.DisplayMode : OverlayMode.Text;
-        var entries = new List<OverlayRow>(rows);
-        if (editing) entries.Insert(0, new OverlayRow { Label = "", Value = UiLanguage.Text("拖动浮窗") });
+        var entries = rows;
         if (entries.Count == 0) return null;
+        int fixedWidth = options.FixedPanelWidth
+            ? OverlayFrame.Pixels(Clamp(options.PanelWidth, DisplayProfile.MinPanelWidth, DisplayProfile.MaxPanelWidth), scale) : 0;
+        int requestedHeight = OverlayFrame.Pixels(Clamp(options.PanelHeight, 0, DisplayProfile.MaxPanelHeight), scale);
 
         FontStyle face;
         using (var family = ResolveFont(options.FontName, out face))
@@ -36,36 +39,40 @@ internal static class OverlayStyle
             var paths = new TextShape[entries.Count];
             try {
                 for (int i = 0; i < entries.Count; i++) paths[i] = layout.Create(entries[i]);
-                float columnWidth = Math.Max(Clamp(options.PanelWidth, DisplayProfile.MinPanelWidth, DisplayProfile.MaxPanelWidth) * scale, em * 7);
+                float inset = padding + stroke;
+                float columnWidth = fixedWidth > 0 ? Math.Max(1, fixedWidth - 2 * inset) :
+                    Math.Max(Clamp(options.PanelWidth, DisplayProfile.MinPanelWidth, DisplayProfile.MaxPanelWidth) * scale, em * 7);
                 float maxText = paths.Max(path => path.Bounds.Width);
                 float maxTextHeight = paths.Max(path => path.Bounds.Height);
                 float lineHeight = Math.Max(maxTextHeight, em * 1.16f);
                 if (options.HasIndependentItems)
                     return RenderItems(options, entries, paths, edge, scale, padding, gap, stroke, columnWidth,
-                        maxText, lineHeight, em, ink, accent, panel, editing);
+                        maxText, lineHeight, em, ink, accent, panel, fixedWidth, requestedHeight, out minimumHeight);
                 int columns = mode == OverlayMode.Dashboard ? Math.Min(entries.Count, Clamp(options.Columns, 1, 4)) : 1;
                 int rowCount = (entries.Count + columns - 1) / columns;
-                float inset = padding + stroke;
-                float cellWidth = mode == OverlayMode.Text ? Math.Min(columnWidth, Math.Max(1, maxText)) :
+                if (fixedWidth > 0 && columns > 1) gap = Math.Min(gap, Math.Max(0, (columnWidth - columns) / (columns - 1)));
+                float cellWidth = fixedWidth > 0 ? (columnWidth - gap * (columns - 1)) / columns :
+                    mode == OverlayMode.Text ? Math.Min(columnWidth, Math.Max(1, maxText)) :
                     mode == OverlayMode.Dashboard ? columnWidth / columns : columnWidth;
                 float graphHeight = mode == OverlayMode.Dashboard ? em * 1.6f :
                     mode == OverlayMode.Bars ? em * .35f : 0;
                 float cellHeight = lineHeight + graphHeight + (mode == OverlayMode.Text ? 0 : padding);
-                int width = (int)Math.Ceiling(inset * 2 + cellWidth * columns + gap * (columns - 1));
-                int height = (int)Math.Ceiling(inset * 2 + cellHeight * rowCount + gap * (rowCount - 1));
+                int width = fixedWidth > 0 ? fixedWidth : (int)Math.Ceiling(inset * 2 + cellWidth * columns + gap * (columns - 1));
+                minimumHeight = (int)Math.Ceiling(inset * 2 + cellHeight * rowCount + gap * (rowCount - 1));
+                int height = Math.Max(minimumHeight, requestedHeight);
                 var image = new Bitmap(width, height, PixelFormat.Format32bppPArgb);
                 try {
                     using (var graphics = Graphics.FromImage(image)) {
                         graphics.Clear(Color.Transparent);
                         graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                        if (!options.TextOnly || editing)
+                        if (!options.TextOnly)
                             FillRound(graphics, new RectangleF(0, 0, width, height), 12 * scale, panel);
                         for (int i = 0; i < entries.Count; i++) {
                             float x = inset + (i % columns) * (cellWidth + gap);
                             float y = inset + (i / columns) * (cellHeight + gap);
                             var tile = new RectangleF(x, y, cellWidth, cellHeight);
                             if (mode != OverlayMode.Text) {
-                                Color tileTint = Color.FromArgb(options.TextOnly && !editing ? panel.A : Math.Min(panel.A, (byte)185),
+                                Color tileTint = Color.FromArgb(options.TextOnly ? panel.A : Math.Min(panel.A, (byte)185),
                                     Color.FromArgb(options.Background));
                                 FillRound(graphics, tile, 8 * scale, tileTint);
                                 if (entries[i].Graphable)
@@ -90,33 +97,30 @@ internal static class OverlayStyle
 
     static Bitmap RenderItems(Options options, IList<OverlayRow> rows, TextShape[] paths, Pen edge,
         float scale, float padding, float gap, float stroke, float available, float maxText, float lineHeight,
-        float em, Color ink, Color accent, Color panel, bool editing)
+        float em, Color ink, Color accent, Color panel, int fixedWidth, int requestedHeight, out int minimumHeight)
     {
         bool hasGraphics = rows.Any(row => row.Appearance.HasValue && row.Appearance != ItemAppearance.Text);
-        int firstItem = editing ? 1 : 0;
-        int columns = Math.Min(rows.Count - firstItem, Clamp(options.ItemColumns ?? 1, 1, 4));
-        float contentWidth = hasGraphics || columns > 1 ? available : Math.Min(available, Math.Max(1, maxText));
+        int columns = Math.Min(rows.Count, Clamp(options.ItemColumns ?? 1, 1, 4));
+        float contentWidth = fixedWidth > 0 || hasGraphics || columns > 1 ? available : Math.Min(available, Math.Max(1, maxText));
         float inset = padding + stroke;
-        float headerHeight = editing ? lineHeight : 0;
-        var heights = rows.Skip(firstItem).Select(row => lineHeight + ExtraHeight(row.Appearance, em)).ToArray();
-        var grid = new ItemGrid(contentWidth, gap, columns, headerHeight, heights);
-        int width = (int)Math.Ceiling(inset * 2 + contentWidth);
-        int height = (int)Math.Ceiling(inset * 2 + grid.Height);
+        var heights = rows.Select(row => lineHeight + ExtraHeight(row.Appearance, em)).ToArray();
+        var grid = new ItemGrid(contentWidth, gap, columns, 0, heights);
+        int width = fixedWidth > 0 ? fixedWidth : (int)Math.Ceiling(inset * 2 + contentWidth);
+        minimumHeight = (int)Math.Ceiling(inset * 2 + grid.Height);
+        int height = Math.Max(minimumHeight, requestedHeight);
         var image = new Bitmap(width, height, PixelFormat.Format32bppPArgb);
         try {
             using (var graphics = Graphics.FromImage(image)) {
                 graphics.Clear(Color.Transparent);
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                if (!options.TextOnly || editing)
+                if (!options.TextOnly)
                     FillRound(graphics, new RectangleF(0, 0, width, height), 12 * scale, panel);
-                if (editing)
-                    DrawText(graphics, paths[0], ink, edge, options.TextAlignment, inset, inset, contentWidth, lineHeight);
-                for (int i = firstItem; i < rows.Count; i++) {
+                for (int i = 0; i < rows.Count; i++) {
                     OverlayRow row = rows[i];
                     var appearance = row.Appearance ?? ItemAppearance.Text;
                     Color lineInk = row.ItemColor.HasValue ? Color.FromArgb(row.ItemColor.Value) : ink;
                     Color meterInk = row.ItemColor.HasValue ? lineInk : accent;
-                    var tile = grid.Cells[i - firstItem];
+                    var tile = grid.Cells[i];
                     tile.Offset(inset, inset);
                     float textY = tile.Top;
                     float shrink = 0;

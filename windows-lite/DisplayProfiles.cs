@@ -38,7 +38,7 @@ public sealed class DisplayItem
 
 public class DisplayProfile
 {
-    internal const int MinPanelWidth = 156, MaxPanelWidth = 1920;
+    internal const int MinPanelWidth = 156, MaxPanelWidth = 1920, MaxPanelHeight = 1920;
 
     public bool TextOnly = true, Cpu = true, Ram = true, Fps = true, FpsPercent;
     public bool LowFps, Gpu, DedicatedGpuMemory, SharedGpuMemory, RamCapacity, ShowCaptureTarget;
@@ -51,6 +51,8 @@ public class DisplayProfile
     public OverlayTextAlignment TextAlignment = OverlayTextAlignment.Left;
     public string DisplayText = "";
     public int PanelWidth = 400, Columns = 2, Spacing = 4, Padding = 7, Decimals = 0;
+    public bool FixedPanelWidth;
+    public int PanelHeight;
     public int Accent = Color.FromArgb(185, 246, 110).ToArgb();
     public int Background = Color.FromArgb(27, 31, 38).ToArgb(), BackgroundOpacity = 92;
     public bool UseItems;
@@ -87,6 +89,7 @@ public class DisplayProfile
         target.TextOutline = TextOutline; target.OutlineColor = OutlineColor; target.OutlineWidth = OutlineWidth;
         target.DisplayMode = DisplayMode; target.TextAlignment = TextAlignment; target.DisplayText = DisplayText;
         target.PanelWidth = PanelWidth; target.Columns = Columns; target.Spacing = Spacing; target.Padding = Padding;
+        target.FixedPanelWidth = FixedPanelWidth; target.PanelHeight = PanelHeight;
         target.Decimals = Decimals; target.Accent = Accent; target.Background = Background; target.BackgroundOpacity = BackgroundOpacity;
         target.UseItems = HasIndependentItems; target.Items = CopyItems(Items);
         target.ItemColumns = ItemColumns;

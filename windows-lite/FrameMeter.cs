@@ -20,8 +20,6 @@ static class Native
         public ulong Total, Available, PageTotal, PageAvailable, VirtualTotal, VirtualAvailable, ExtendedAvailable;
     }
     [DllImport("kernel32.dll")] internal static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
-    [DllImport("user32.dll")] internal static extern bool ReleaseCapture();
-    [DllImport("user32.dll")] internal static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, IntPtr lparam);
     [DllImport("user32.dll")] internal static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] internal static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
 }
@@ -407,7 +405,7 @@ sealed class FrameMeter : ApplicationContext
         settingsWarning = warning;
         var area = Screen.PrimaryScreen.WorkingArea;
         var position = new Point(options.X, options.Y);
-        overlay.Location = Screen.AllScreens.Any(screen => screen.WorkingArea.Contains(position))
+        overlay.ContentLocation = Screen.AllScreens.Any(screen => screen.WorkingArea.Contains(position))
             ? position : new Point(area.Right - 190, area.Top + 24);
         ApplyStyle();
         appIcon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location) ?? (Icon)SystemIcons.Application.Clone();
@@ -549,7 +547,7 @@ sealed class FrameMeter : ApplicationContext
             startupError = error.Message;
         }
         bool startupEnabled = LoginStartup.Matches(previousStartup, executable);
-        var position = overlay.Location;
+        var position = overlay.ContentLocation;
         var window = new SettingsShell(appIcon);
         settings = window;
         settingsPreview = window.Preview;
@@ -614,6 +612,8 @@ sealed class FrameMeter : ApplicationContext
         alignment.Items.AddRange(new object[] { UiLanguage.Text("左对齐"), UiLanguage.Text("居中"), UiLanguage.Text("右对齐") });
         alignment.SelectedIndex = OverlayStyle.Clamp((int)saved.TextAlignment, 0, alignment.Items.Count - 1);
         var width = NumberBox(DisplayProfile.MinPanelWidth, DisplayProfile.MaxPanelWidth, saved.PanelWidth);
+        var fixedWidth = new CheckBox { Checked = saved.FixedPanelWidth, Text = UiLanguage.Text("使用固定宽度"), AutoSize = true };
+        var height = NumberBox(0, DisplayProfile.MaxPanelHeight, saved.PanelHeight);
         var columns = NumberBox(1, 4, saved.Columns);
         var spacing = NumberBox(0, 24, saved.Spacing);
         var padding = NumberBox(4, 32, saved.Padding);
@@ -674,6 +674,8 @@ sealed class FrameMeter : ApplicationContext
         row("", templateStatus);
         row(UiLanguage.Text("文字对齐"), alignment);
         row(UiLanguage.Text("宽度（像素）"), width);
+        row("", fixedWidth);
+        row(UiLanguage.Text("高度（0 为自动）"), height);
         row(UiLanguage.Text("仪表盘列数"), columns);
         row(UiLanguage.Text("间距（像素）"), spacing);
         row(UiLanguage.Text("内边距（像素）"), padding);
@@ -753,9 +755,10 @@ sealed class FrameMeter : ApplicationContext
                 TextOutline = outline.Checked, OutlineWidth = (int)outlineSize.Value, OutlineColor = outlineColor,
                 DisplayMode = (OverlayMode)mode.SelectedIndex, TextAlignment = (OverlayTextAlignment)alignment.SelectedIndex,
                 DisplayText = automaticTemplate ? "" : templateBox.Text, PanelWidth = (int)width.Value, Columns = (int)columns.Value,
+                FixedPanelWidth = fixedWidth.Checked, PanelHeight = (int)height.Value,
                 Spacing = (int)spacing.Value, Padding = (int)padding.Value, Decimals = (int)decimals.Value,
                 RefreshInterval = (int)interval.Value, Accent = accentColor, Background = backgroundColor,
-                BackgroundOpacity = (int)opacity.Value, X = overlay.Left, Y = overlay.Top,
+                BackgroundOpacity = (int)opacity.Value, X = overlay.ContentLocation.X, Y = overlay.ContentLocation.Y,
                 UseItems = itemSettings.Enabled, Items = itemSettings.Snapshot(), Presets = presetSettings.Snapshot(),
                 ItemColumns = itemColumns.SelectedIndex > 0 ? (int?)itemColumns.SelectedIndex : null,
                 ForeignMetrics = portableFields.ForeignMetrics, PortableHistory = portableFields.PortableHistory,
@@ -781,6 +784,18 @@ sealed class FrameMeter : ApplicationContext
             chooseBackground.Enabled = opacity.Enabled = !options.TextOnly || options.UseItems || options.DisplayMode != OverlayMode.Text;
             Refresh();
         };
+        Action<int?, int?> resizeOverlay = (newWidth, newHeight) => {
+            applyingPreset = true;
+            try {
+                if (newWidth.HasValue) {
+                    fixedWidth.Checked = true;
+                    width.Value = newWidth.Value;
+                }
+                if (newHeight.HasValue) height.Value = newHeight.Value;
+            } finally { applyingPreset = false; }
+            preview();
+        };
+        overlay.FrameResized += resizeOverlay;
         resetTemplate.Click += (sender, e) => { automaticTemplate = true; preview(); };
         example.Click += (sender, e) => {
             applyingPreset = true;
@@ -825,6 +840,8 @@ sealed class FrameMeter : ApplicationContext
                 mode.SelectedIndex = OverlayStyle.Clamp((int)profile.DisplayMode, 0, 2);
                 alignment.SelectedIndex = OverlayStyle.Clamp((int)profile.TextAlignment, 0, 2);
                 width.Value = OverlayStyle.Clamp(profile.PanelWidth, DisplayProfile.MinPanelWidth, DisplayProfile.MaxPanelWidth);
+                fixedWidth.Checked = profile.FixedPanelWidth;
+                height.Value = OverlayStyle.Clamp(profile.PanelHeight, 0, DisplayProfile.MaxPanelHeight);
                 columns.Value = OverlayStyle.Clamp(profile.Columns, 1, 4);
                 itemColumns.SelectedIndex = OverlayStyle.Clamp(profile.ItemColumns ?? 0, 0, 4);
                 spacing.Value = OverlayStyle.Clamp(profile.Spacing, 0, 24);
@@ -874,7 +891,8 @@ sealed class FrameMeter : ApplicationContext
             automaticTemplate = false;
             preview();
         };
-        foreach (var number in new[] { width, columns, spacing, padding, opacity, decimals, interval })
+        fixedWidth.CheckedChanged += (sender, e) => preview();
+        foreach (var number in new[] { width, height, columns, spacing, padding, opacity, decimals, interval })
             number.ValueChanged += (sender, e) => preview();
         chooseAccent.Click += (sender, e) => {
             using (var dialog = new ColorDialog { Color = Color.FromArgb(accentColor) }) {
@@ -956,11 +974,12 @@ sealed class FrameMeter : ApplicationContext
         cancel.Click += (sender, e) => window.Close();
         window.CancelButton = cancel;
         window.FormClosed += (sender, e) => {
+            overlay.FrameResized -= resizeOverlay;
             statusTimer.Dispose();
             settings = null;
             settingsPreview = null;
             picking = false;
-            if (!committed) { options = saved; overlay.Location = position; }
+            if (!committed) { options = saved; overlay.ContentLocation = position; }
             overlay.Edit(false);
             ApplyStyle();
             Refresh();

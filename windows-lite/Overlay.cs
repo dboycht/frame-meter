@@ -13,8 +13,18 @@ sealed class Overlay : Form
     const int NoActivate = 0x08000000;
     Options style;
     bool editing, painted;
+    bool dragging;
+    OverlayFrame frame;
+    Size contentSize;
+    int minimumHeight, dragMinimumHeight;
+    Point dragOrigin, lastPointer;
+    Rectangle dragBounds;
+    ResizeEdge dragEdges;
+    float dragScale;
     IList<OverlayRow> current = new OverlayRow[0];
     string fingerprint = "";
+    internal Point ContentLocation { get; set; }
+    internal event Action<int?, int?> FrameResized;
 
     public Overlay()
     {
@@ -27,11 +37,10 @@ sealed class Overlay : Form
             painted = false;
             if (Visible) BeginInvoke((Action)(() => { if (!IsDisposed && Visible) Draw(); }));
         };
-        MouseDown += (sender, args) => {
-            if (!editing || args.Button != MouseButtons.Left) return;
-            Native.ReleaseCapture();
-            Native.SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero);
-        };
+        MouseDown += BeginDrag;
+        MouseMove += MoveDrag;
+        MouseUp += (sender, args) => { if (args.Button == MouseButtons.Left) Capture = false; };
+        MouseCaptureChanged += (sender, args) => { if (!Capture) dragging = false; };
     }
 
     protected override bool ShowWithoutActivation { get { return !editing; } }
@@ -49,7 +58,9 @@ sealed class Overlay : Form
     public void Edit(bool enabled)
     {
         if (editing == enabled) return;
+        if (Capture) Capture = false;
         editing = enabled;
+        Cursor = Cursors.Default;
         painted = false;
         if (IsHandleCreated) RecreateHandle();
     }
@@ -76,8 +87,111 @@ sealed class Overlay : Form
     void Draw()
     {
         if (style == null) return;
-        using (var image = OverlayStyle.Render(style, current, DeviceDpi / 96f, editing)) {
-            if (image != null) painted = LayeredBitmap.Apply(Handle, image);
+        float scale = Math.Max(1, DeviceDpi / 96f);
+        using (var image = OverlayStyle.Render(style, current, scale, out minimumHeight)) {
+            if (!editing) {
+                if (image != null) painted = LayeredBitmap.Apply(Handle, image, ContentLocation);
+                return;
+            }
+
+            if (image == null) minimumHeight = OverlayFrame.Pixels(24, scale);
+            contentSize = image?.Size ?? new Size(
+                OverlayFrame.Pixels(OverlayStyle.Clamp(style.PanelWidth, DisplayProfile.MinPanelWidth, DisplayProfile.MaxPanelWidth), scale),
+                Math.Max(minimumHeight, OverlayFrame.Pixels(OverlayStyle.Clamp(style.PanelHeight, 0, DisplayProfile.MaxPanelHeight), scale)));
+            var bounds = new Rectangle(ContentLocation, contentSize);
+            frame = new OverlayFrame(bounds, Screen.FromRectangle(bounds).Bounds, scale);
+            using (var decorated = DrawFrame(image, frame, scale))
+                painted = LayeredBitmap.Apply(Handle, decorated, frame.Window.Location);
+        }
+    }
+
+    void BeginDrag(object sender, MouseEventArgs args)
+    {
+        if (!editing || !painted || args.Button != MouseButtons.Left) return;
+        dragEdges = frame.EdgeAt(args.Location);
+        if (dragEdges == ResizeEdge.None && !frame.Content.Contains(args.Location) && !frame.Handle.Contains(args.Location)) return;
+        dragOrigin = lastPointer = System.Windows.Forms.Cursor.Position;
+        dragBounds = new Rectangle(ContentLocation, contentSize);
+        dragMinimumHeight = minimumHeight;
+        dragScale = Math.Max(1, DeviceDpi / 96f);
+        dragging = true;
+        Capture = true;
+    }
+
+    void MoveDrag(object sender, MouseEventArgs args)
+    {
+        if (!editing) return;
+        if (!dragging) {
+            Cursor = CursorFor(frame.EdgeAt(args.Location));
+            return;
+        }
+        Point pointer = System.Windows.Forms.Cursor.Position;
+        if (pointer == lastPointer) return;
+        lastPointer = pointer;
+        var delta = new Point(pointer.X - dragOrigin.X, pointer.Y - dragOrigin.Y);
+        if (dragEdges == ResizeEdge.None) {
+            ContentLocation = Point.Add(dragBounds.Location, new Size(delta));
+            Draw();
+            return;
+        }
+        ContentLocation = OverlayFrame.Resize(dragBounds, delta, dragEdges, dragMinimumHeight, dragScale,
+            out var width, out var height);
+        FrameResized?.Invoke(width, height);
+    }
+
+    static Cursor CursorFor(ResizeEdge edges)
+    {
+        switch (edges) {
+        case ResizeEdge.Left:
+        case ResizeEdge.Right: return Cursors.SizeWE;
+        case ResizeEdge.Top:
+        case ResizeEdge.Bottom: return Cursors.SizeNS;
+        case ResizeEdge.Left | ResizeEdge.Top:
+        case ResizeEdge.Right | ResizeEdge.Bottom: return Cursors.SizeNWSE;
+        case ResizeEdge.Right | ResizeEdge.Top:
+        case ResizeEdge.Left | ResizeEdge.Bottom: return Cursors.SizeNESW;
+        default: return Cursors.SizeAll;
+        }
+    }
+
+    static Bitmap DrawFrame(Bitmap content, OverlayFrame frame, float scale)
+    {
+        var image = new Bitmap(frame.Window.Width, frame.Window.Height, PixelFormat.Format32bppPArgb);
+        try {
+            using (var graphics = Graphics.FromImage(image))
+            using (var tint = new SolidBrush(Color.FromArgb(45, 19, 34, 58)))
+            using (var border = new Pen(Color.FromArgb(127, 190, 255), Math.Max(1, scale)))
+            using (var grip = new SolidBrush(Color.White))
+            using (var handle = new SolidBrush(Color.FromArgb(34, 61, 95)))
+            using (var font = new Font("Segoe UI", 12 * scale, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center,
+                FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter }) {
+                var area = frame.Content;
+                graphics.FillRectangle(tint, Rectangle.Inflate(area, frame.Grip, frame.Grip));
+                if (content != null) graphics.DrawImageUnscaled(content, area.Location);
+                graphics.DrawRectangle(border, area.X, area.Y, area.Width, area.Height);
+                int half = Math.Max(2, OverlayFrame.Pixels(3, scale));
+                int middleX = area.Left + area.Width / 2, middleY = area.Top + area.Height / 2;
+                var handles = new[] {
+                    new Point(area.Left, area.Top), new Point(middleX, area.Top), new Point(area.Right, area.Top),
+                    new Point(area.Left, middleY), new Point(area.Right, middleY),
+                    new Point(area.Left, area.Bottom), new Point(middleX, area.Bottom), new Point(area.Right, area.Bottom)
+                };
+                foreach (var center in handles) {
+                    var square = new Rectangle(center.X - half, center.Y - half, half * 2, half * 2);
+                    graphics.FillRectangle(grip, square);
+                    graphics.DrawRectangle(border, square);
+                }
+                string label = UiLanguage.Text("拖动浮窗");
+                int width = Math.Min(frame.Handle.Width, (int)Math.Ceiling(graphics.MeasureString(label, font).Width) + 2 * frame.Grip);
+                var tag = new Rectangle(frame.Handle.X, frame.Handle.Y, width, frame.Handle.Height);
+                graphics.FillRectangle(handle, tag);
+                graphics.DrawString(label, font, grip, tag, format);
+            }
+            return image;
+        } catch {
+            image.Dispose();
+            throw;
         }
     }
 
@@ -109,10 +223,10 @@ static class LayeredBitmap
     [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(
         IntPtr dc, ref BitmapHeader header, uint usage, out IntPtr pixels, IntPtr section, uint offset);
     [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindow(
-        IntPtr window, IntPtr destination, IntPtr position, ref Size size, IntPtr source,
+        IntPtr window, IntPtr destination, ref Point position, ref Size size, IntPtr source,
         ref Point origin, uint colorKey, ref Blend blend, uint flags);
 
-    internal static bool Apply(IntPtr window, Bitmap image)
+    internal static bool Apply(IntPtr window, Bitmap image, Point position)
     {
         IntPtr dc = CreateCompatibleDC(IntPtr.Zero);
         if (dc == IntPtr.Zero) return false;
@@ -140,7 +254,7 @@ static class LayeredBitmap
             var size = image.Size;
             var origin = Point.Empty;
             var blend = new Blend { Alpha = 255, Format = 1 };
-            return UpdateLayeredWindow(window, IntPtr.Zero, IntPtr.Zero, ref size, dc, ref origin, 0, ref blend, 2);
+            return UpdateLayeredWindow(window, IntPtr.Zero, ref position, ref size, dc, ref origin, 0, ref blend, 2);
         } finally {
             if (old != IntPtr.Zero && old != new IntPtr(-1)) SelectObject(dc, old);
             if (surface != IntPtr.Zero) DeleteObject(surface);

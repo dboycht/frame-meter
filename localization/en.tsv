@@ -64,7 +64,7 @@ GPU 占用	GPU load
 启用描边	Enable outline
 图形与提醒使用本行第一个数值占位符。	Charts and thresholds use the first numeric placeholder in the row.
 图表和提醒取第一个已识别的数值占位符。阈值单位为百分比数值、GiB 或 B/s，缺失数据时不触发提醒。	Charts and alerts use the first known numeric placeholder. Enter thresholds as percent, GiB or B/s. Missing readings never trigger alerts.
-在桌面上拖动浮窗可调整位置。	Drag the overlay to reposition it.
+在桌面上拖动浮窗移动，拖动边框调整大小。	Drag the desktop overlay to move it, or drag its frame to resize.
 在游戏窗口上松开鼠标。	Release over the game window.
 复制	Duplicate
 外接电源	External power
@@ -77,6 +77,8 @@ GPU 占用	GPU load
 实时帧率（带 FPS 单位）	Current FPS with units
 实时预览	Live preview
 宽度（像素）	Width (px)
+使用固定宽度	Use fixed width
+高度（0 为自动）	Height (0 for automatic)
 导入 JSON…	Import JSON…
 导出当前…	Export current…
 将当前显示存为预设	Save current as preset

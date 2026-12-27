@@ -49,7 +49,7 @@ internal sealed class PreviewSurface : Control
             return;
         }
         if (Width <= margin * 2 || Height <= margin * 2) return;
-        using (Bitmap preview = OverlayStyle.Render(options, rows, dpi, false)) {
+        using (Bitmap preview = OverlayStyle.Render(options, rows, dpi, out _)) {
             if (preview == null) return;
             float factor = Math.Min(1, Math.Min((Width - 2 * margin) / preview.Width, (Height - 2 * margin) / preview.Height));
             float width = preview.Width * factor, height = preview.Height * factor;
@@ -111,7 +111,7 @@ internal sealed class SettingsShell : Form
         previewPane.BackColor = Color.FromArgb(244, 247, 251);
         var previewTitle = new Label { Text = UiLanguage.Text("实时预览"), Dock = DockStyle.Top, Height = 27, ForeColor = Ink };
         var previewHelp = new Label {
-            Text = UiLanguage.Text("在桌面上拖动浮窗可调整位置。"), Dock = DockStyle.Bottom, Height = 37,
+            Text = UiLanguage.Text("在桌面上拖动浮窗移动，拖动边框调整大小。"), Dock = DockStyle.Bottom, Height = 37,
             ForeColor = Muted, TextAlign = ContentAlignment.MiddleLeft
         };
         previewPane.Controls.Add(Preview);
