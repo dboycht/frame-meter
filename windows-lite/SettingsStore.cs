@@ -22,7 +22,10 @@ internal sealed class SettingsStore
 
     static Options InitialOptions()
     {
-        return new Options { DisplayText = DisplayTemplate.DefaultText, Gpu = true, LowFps = true, DedicatedGpuMemory = true };
+        return new Options {
+            CaptureMode = CaptureMode.Pointer, DisplayText = DisplayTemplate.DefaultText,
+            Gpu = true, LowFps = true, DedicatedGpuMemory = true
+        };
     }
 
     Options ReadExisting()

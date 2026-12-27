@@ -65,7 +65,7 @@ internal sealed class DisplayTemplate
         new Placeholder("targetTitle", UiLanguage.Text("当前捕获的窗口标题"))
     };
     static readonly string[] MacMetrics = { "battery", "disk", "down", "up" };
-    internal const string DefaultText = "CPU: {cpu} GPU: {gpu}\r\nFPS: {fps_number} 1% Low: {low}\r\nRAM: {ram} DRAM: {vram}";
+    internal const string DefaultText = "Target: {target}\r\nCPU: {cpu} GPU: {gpu}\r\nFPS: {fps_number} 1% Low: {low}\r\nRAM: {ram} DRAM: {vram}";
 
     readonly Options options;
     readonly string[] lines;

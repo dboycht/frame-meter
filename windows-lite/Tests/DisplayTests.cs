@@ -251,15 +251,20 @@ static class DisplayTests
         try {
             var initial = store.Load(out var warning);
             Check(initial.Cpu && warning == null && !Directory.Exists(directory), "Missing settings use defaults without writing");
-            Check(initial.DisplayText == "CPU: {cpu} GPU: {gpu}\r\nFPS: {fps_number} 1% Low: {low}\r\nRAM: {ram} DRAM: {vram}",
-                "First-run settings load the exact three-line template");
-            Check(new DisplayTemplate(initial).Render(new LiveMetrics { Cpu = 10, Gpu = 20, Fps = 90, Low = 30, Ram = 52, Dedicated = 4UL << 30 })
-                .Select(row => row.Text).SequenceEqual(new[] { "CPU: 10% GPU: 20%", "FPS: 90 1% Low: 30 FPS", "RAM: 52% DRAM: 4.00 GiB" }),
-                "Default template renders all six live readings across three rows");
+            Check(initial.CaptureMode == CaptureMode.Pointer, "First-run capture follows the pointer");
+            Check(initial.DisplayText == "Target: {target}\r\nCPU: {cpu} GPU: {gpu}\r\nFPS: {fps_number} 1% Low: {low}\r\nRAM: {ram} DRAM: {vram}",
+                "First-run settings load the exact four-line template");
+            var readings = new LiveMetrics {
+                CaptureTarget = "javaw.exe", CaptureWindowTitle = "Minecraft",
+                Cpu = 10, Gpu = 20, Fps = 90, Low = 30, Ram = 52, Dedicated = 4UL << 30
+            };
+            Check(new DisplayTemplate(initial).Render(readings).Select(row => row.Text).SequenceEqual(new[] {
+                "Target: javaw.exe", "CPU: 10% GPU: 20%", "FPS: 90 1% Low: 30 FPS", "RAM: 52% DRAM: 4.00 GiB"
+            }), "Default template renders the executable on its own first row");
             Directory.CreateDirectory(directory);
             File.WriteAllText(path, "<Options><CpuLabel>Legacy</CpuLabel></Options>");
             var legacy = store.Load(out warning);
-            Check(warning == null && legacy.DisplayText == "" && legacy.CpuLabel == "Legacy",
+            Check(warning == null && legacy.DisplayText == "" && legacy.CpuLabel == "Legacy" && legacy.CaptureMode == CaptureMode.Manual,
                 "Existing options with an automatic template retain the previous behavior");
             File.WriteAllText(path, "<Options><DisplayText>CPU: {cpu}\nFPS: {fps_number}\nRAM: {ram}</DisplayText></Options>");
             var reopened = store.Load(out warning);

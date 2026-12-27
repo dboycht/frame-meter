@@ -1,6 +1,6 @@
 # Frame Meter Lite · Windows x64
 
-解压整包，运行 FrameMeterLite.exe。进入游戏后，右键通知区域图标打开「设置」，选左侧的「游戏采集」。按住「拖到窗口」，拖到游戏窗口上松开，再点「保存并锁定」开始采集。也可刷新列表后选择进程，或手填任务管理器显示的 .exe 名。Minecraft Java 版通常使用 javaw.exe。若 FPS 仍显示横线，检查「游戏采集」里的采集状态。包内的 PresentMon.exe 请保留在同一目录。轻量版使用 Windows 自带的 .NET Framework 4.8。
+解压整包，运行 FrameMeterLite.exe。首次运行的帧率采集模式为「跟随指针」。要指定进程，右键通知区域图标打开「设置」，在「帧率采集」中选择「手动指定进程」。可将「拖到窗口」拖到游戏窗口上松开，也可在列表中选择进程或手填任务管理器显示的 .exe 名，再点「保存并锁定」。Minecraft Java 版通常使用 javaw.exe。若 FPS 仍显示横线，检查「帧率采集」里的采集状态。包内的 PresentMon.exe 请保留在同一目录。轻量版使用 Windows 自带的 .NET Framework 4.8。
 
 在「设置 → 常规」选择简体中文、English 或跟随系统。保存后重新打开设置即可看到新语言。可在同一页勾选登录后自动启动，适用于当前 Windows 帐户，默认关闭。字体列表会用每种字体自身绘制名称和示例。
 
@@ -72,9 +72,10 @@ bash windows-lite/build.sh /path/to/dotnet /path/to/csc.dll /path/to/net48 /path
 
 「显示编辑器」会展示根据当前指标、名称和帧率格式生成的自动模板。修改文字后进入自定义模式，点「恢复自动」可重新跟随指标设置。占位符列表附有中文说明，插入时只插入占位符本身。
 
-首次运行使用下面的三行模板。已有设置继续按保存的内容加载，也可在编辑器中点「默认模板」预览这三行。
+首次运行使用下面的四行模板。第一行显示捕获目标的可执行文件名。已有设置继续按保存的内容加载，也可在编辑器中点「默认模板」应用这四行。
 
 ```text
+Target: {target}
 CPU: {cpu} GPU: {gpu}
 FPS: {fps_number} 1% Low: {low}
 RAM: {ram} DRAM: {vram}
