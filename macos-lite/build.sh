@@ -10,8 +10,9 @@ case "$architecture" in
   *) printf 'Unknown macOS architecture: %s\n' "$architecture" >&2; exit 2 ;;
 esac
 
-bundle='out/Frame Meter Lite.app'
-archive="out/frame-meter-$version-macos-lite-$architecture.zip"
+output_dir=${FRAME_METER_MAC_OUTPUT_DIR:-out}
+bundle="$output_dir/Frame Meter Lite.app"
+archive="$output_dir/frame-meter-$version-macos-lite-$architecture.zip"
 mkdir -p .tmp/macos-lite-build/swift-cache "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 xcrun swiftc -swift-version 5 -target "$architecture-apple-macos13.0" -Osize -warnings-as-errors \
     -module-cache-path .tmp/macos-lite-build/swift-cache -framework AppKit -framework IOKit \

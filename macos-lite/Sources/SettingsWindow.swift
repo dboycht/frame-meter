@@ -9,6 +9,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
     var onPreview: ((Preferences) -> Void)?
     var onSave: ((Preferences) throws -> Void)?
     var onClose: ((Bool) -> Void)?
+    var onResetPosition: (() -> Void)?
     let preview = DashboardView(preview: true)
 
     private var draft: Preferences
@@ -150,7 +151,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
         hint.textColor = .secondaryLabelColor
         preview.translatesAutoresizingMaskIntoConstraints = false
         preview.heightAnchor.constraint(equalToConstant: 280).isActive = true
-        let aside = NSStackView(views: [previewTitle, preview, hint])
+        let aside = NSStackView(views: [previewTitle, preview, button("移到屏幕右上角", #selector(resetPosition)), hint])
         aside.orientation = .vertical
         aside.alignment = .leading
         aside.distribution = .fill
@@ -418,6 +419,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
     @objc private func example() { template.string = Template.example; update() }
     @objc private func clearTemplate() { template.string = ""; update() }
     @objc private func cancel() { close() }
+    @objc private func resetPosition() { onResetPosition?() }
 
     @objc private func save() {
         guard template.string == Template.limit(template.string) else {

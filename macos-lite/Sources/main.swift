@@ -20,6 +20,7 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
     private var screenAsleep = false
     private var inactiveSession = false
     private var requestedPosition: SavedPosition?
+    private var lastPosition: SavedPosition?
     private var discardPosition: SavedPosition?
 
     init(smoke: Bool) { self.smoke = smoke }
@@ -125,32 +126,28 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
         let editing = settings != nil
         let rows = Template.rows(preferences, sample: lastSample)
         settings?.preview.show(preferences, rows: rows, trends: history)
-        guard (visible || editing) && (!rows.isEmpty || editing) else { panel.orderOut(nil); return }
+        guard (visible || editing) && (!rows.isEmpty || editing) else { hideOverlay(); return }
         dashboard.show(preferences, rows: rows, editing: editing, trends: history)
         let size = dashboard.desiredSize
-        let screen = NSScreen.main ?? NSScreen.screens.first
-        guard let screen else { return }
-        let anchor: SavedPosition
-        if let requestedPosition {
-            anchor = requestedPosition
-            self.requestedPosition = nil
-        } else if panel.isVisible {
-            anchor = position(of: panel)
-        } else {
-            anchor = SavedPosition(x: screen.visibleFrame.maxX - size.width - 20, y: screen.visibleFrame.maxY - 24)
-        }
-
-        let screenPoint = NSPoint(x: anchor.x + 1, y: anchor.y - 1)
-        let area = (NSScreen.screens.first { $0.frame.contains(screenPoint) } ?? screen).visibleFrame
-        let x = max(area.minX, min(area.maxX - size.width, anchor.x))
-        let y = max(area.minY, min(area.maxY - size.height, anchor.y - size.height))
-        let frame = NSRect(x: x, y: y, width: size.width, height: size.height)
+        let screens = NSScreen.screens
+        guard let screen = NSScreen.main ?? screens.first else { return }
+        let anchor = requestedPosition ?? (panel.isVisible ? position(of: panel) : lastPosition) ??
+            OverlayPlacement.upperRight(in: screen.visibleFrame, size: size)
+        let areas = screens.map { OverlayPlacement.Screen(frame: $0.frame, visible: $0.visibleFrame) }
+        guard let frame = OverlayPlacement.frame(for: anchor, size: size, screens: areas) else { return }
+        requestedPosition = nil
         if panel.frame != frame { panel.setFrame(frame, display: true) }
+        lastPosition = position(of: panel)
         if !panel.isVisible { panel.orderFrontRegardless() }
     }
 
     private func position(of panel: NSPanel) -> SavedPosition {
         SavedPosition(x: panel.frame.minX, y: panel.frame.maxY)
+    }
+
+    private func hideOverlay() {
+        if let panel, panel.isVisible { lastPosition = position(of: panel) }
+        panel?.orderOut(nil)
     }
 
     private func resetTimer() {
@@ -169,10 +166,7 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
     @objc private func toggleOverlay() {
         visible.toggle()
         statusItem?.menu?.items.first?.state = visible ? .on : .off
-        if !visible, let panel, panel.isVisible {
-            requestedPosition = position(of: panel)
-            if settings == nil { history?.append(Sample()) }
-        }
+        if !visible && settings == nil { history?.append(Sample()) }
         sampleAndRender()
         render()
         resetTimer()
@@ -188,8 +182,13 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
         let previous = preferences
         let previousHistory = history
         if let panel, panel.isVisible { discardPosition = position(of: panel) }
-        else { discardPosition = requestedPosition ?? previous.position }
+        else { discardPosition = requestedPosition ?? lastPosition ?? previous.position }
         let controller = SettingsWindow(preferences)
+        controller.onResetPosition = { [weak self, weak controller] in
+            guard let self, let screen = controller?.window?.screen ?? NSScreen.main else { return }
+            self.requestedPosition = OverlayPlacement.upperRight(in: screen.visibleFrame, size: self.dashboard.desiredSize)
+            self.render()
+        }
         controller.onPreview = { [weak self] draft in
             guard let self else { return }
             let intervalChanged = self.preferences.refreshMilliseconds != draft.refreshMilliseconds
@@ -221,13 +220,11 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
                 self.requestedPosition = self.discardPosition
             }
             self.configureMetrics()
-            if !self.visible, let panel = self.panel, self.requestedPosition == nil {
-                self.requestedPosition = self.position(of: panel)
-            }
             self.settings = nil
             self.panel?.ignoresMouseEvents = true
             self.panel?.isMovableByWindowBackground = false
             self.render()
+            if !saved && !self.visible { self.lastPosition = self.discardPosition }
             self.resetTimer()
         }
         settings = controller
@@ -262,8 +259,7 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
     @objc private func sessionActive() { inactiveSession = false; resume() }
 
     private func suspend() {
-        if let panel, panel.isVisible { requestedPosition = position(of: panel) }
-        panel?.orderOut(nil)
+        hideOverlay()
         timer?.invalidate()
         telemetry.pause()
         history?.append(Sample())
@@ -318,7 +314,7 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
                                                           battery: 0.8, download: 1024, thermal: .nominal,
                                                           power: .external, swapUsed: 1 << 30, swapTotal: 2 << 30))
         preview.show(mixed, rows: mixedRows, trends: trends)
-        preview.frame = NSRect(origin: .zero, size: preview.desiredSize)
+        preview.frame = NSRect(origin: .zero, size: NSSize(width: 184, height: 110))
         guard let image = preview.bitmapImageRepForCachingDisplay(in: preview.bounds) else { return false }
         preview.cacheDisplay(in: preview.bounds, to: image)
         guard image.pixelsWide > 0, image.pixelsHigh > 0 else { return false }

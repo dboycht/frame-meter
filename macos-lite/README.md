@@ -9,6 +9,7 @@
 - 浮窗可选纯文字、条形和仪表盘，并设置指标、字体、配色、不透明度、宽度、列数、间距和刷新周期。微型趋势线可选 10–120 个采样点。网络折线以当前窗口的峰值作为上界。
 - 「显示预设」可预览精简、条形面板或仪表盘，也可将当前样式存为命名预设。修改和删除先保留在设置草稿，点「保存并锁定」才写入，取消可回退。
 - 打开设置后可拖动浮窗。保存后记录位置并恢复鼠标穿透，取消会恢复之前的显示和位置。配置独立保存在 `~/Library/Application Support/Frame Meter Lite Mac/settings.json`，与 Windows Lite 和 Electron 的配置独立。
+- 预览下方的「移到屏幕右上角」会把浮窗移到设置窗口所在的屏幕。拔掉副屏时，浮窗会回到就近的可用屏幕。内容超过可用屏幕范围时会等比缩小。
 - 浮窗隐藏且设置关闭时停止采样。屏幕休眠或会话停用时暂停浮窗与采样。macOS 版暂未提供 GPU 和系统级游戏 FPS。
 
 ## 显示模板
@@ -42,6 +43,7 @@ Windows Lite 和原生 macOS 版可以互相导入显示预设。导出的结构
 ## 从工作区构建与验证
 
 构建需要 Xcode 命令行工具和 Node.js。版本来自仓库根的 `package.json`。脚本默认编译当前 Mac 的架构，生成本地临时签名的 `.app` 和 ZIP 到 `out/`。
+需要保留已有测试包时，用 `FRAME_METER_MAC_OUTPUT_DIR=out/macos-layout-review bash macos-lite/build.sh` 将新构建放进独立目录。
 
 ```sh
 bash macos-lite/build.sh

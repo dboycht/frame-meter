@@ -1,3 +1,4 @@
+import CoreGraphics
 import Darwin
 import Foundation
 
@@ -32,6 +33,7 @@ enum NativeTests {
         precondition(Template.limit(String(repeating: "x\n", count: 13)).components(separatedBy: "\n").count == 10)
         testNetworkAndHistory()
         testHealth()
+        testOverlayPlacement()
 
         let location = URL(fileURLWithPath: ".tmp/macos-lite-tests/check-\(UUID().uuidString)", isDirectory: true)
         let store = PreferencesStore(url: location.appendingPathComponent("settings.json"))
@@ -97,6 +99,29 @@ enum NativeTests {
             precondition(down >= 0 && up >= 0)
             print(String(format: "Live interface sample: down %.0f B/s, up %.0f B/s.", down, up))
         } else { print("Live interface sample unavailable.") }
+    }
+
+    static func testOverlayPlacement() {
+        let primary = OverlayPlacement.Screen(frame: CGRect(x: 0, y: 0, width: 900, height: 600),
+                                              visible: CGRect(x: 0, y: 20, width: 900, height: 550))
+        let left = OverlayPlacement.Screen(frame: CGRect(x: -500, y: 50, width: 500, height: 320),
+                                           visible: CGRect(x: -500, y: 70, width: 500, height: 280))
+        let pair = [primary, left]
+        let small = CGSize(width: 200, height: 100)
+        let anchor = SavedPosition(x: -200, y: 320)
+        precondition(OverlayPlacement.frame(for: anchor, size: small, screens: pair) ==
+                     CGRect(x: -200, y: 220, width: 200, height: 100))
+        precondition(OverlayPlacement.frame(for: anchor, size: small, screens: [primary]) ==
+                     CGRect(x: 0, y: 220, width: 200, height: 100))
+        let wide = CGSize(width: 800, height: 560)
+        let corner = OverlayPlacement.upperRight(in: left.visible, size: wide)
+        let fitted = OverlayPlacement.frame(for: corner, size: wide, screens: pair)!
+        precondition(left.visible.contains(fitted) && fitted.size == CGSize(width: 400, height: 280))
+        let tall = CGSize(width: 300, height: 900)
+        let fittedTall = OverlayPlacement.frame(for: anchor, size: tall, screens: pair)!
+        precondition(left.visible.contains(fittedTall) && fittedTall.height == 280)
+        precondition(OverlayPlacement.frame(for: anchor, size: small, screens: []) == nil)
+        print("Overlay placement tests passed: secondary screen, unplug, corner recovery and oversized layouts.")
     }
 
     static func healthPreferences() -> Preferences {
