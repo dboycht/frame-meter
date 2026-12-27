@@ -1,7 +1,7 @@
 {
   "name": "frame-meter",
   "productName": "Frame Meter",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "private": true,
   "description": "Configurable desktop performance overlay",
   "main": "src/main.js",
