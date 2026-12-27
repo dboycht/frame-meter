@@ -251,7 +251,7 @@ static class DisplayTests
     static void CheckAutomaticTemplateAndElevation()
     {
         var defaults = new Options();
-        string expected = string.Join(Environment.NewLine, new[] { "CPU: {cpu}", "FPS: {fps_number}", "内存: {ram}" });
+        string expected = string.Join(Environment.NewLine, new[] { "CPU: {cpu:3}", "FPS: {fps_number:3}", "内存: {ram:2}" });
         Check(DisplayTemplate.AutomaticText(defaults) == expected && defaults.DisplayText == "",
             "Opening the editor shows the automatic template without saving it as custom");
         defaults.LowFps = defaults.RamCapacity = defaults.Gpu = defaults.DedicatedGpuMemory = true;
@@ -264,7 +264,7 @@ static class DisplayTests
             "Generated template reproduces automatic labels, units, order and missing values");
         defaults.FpsPercent = true;
         defaults.Cpu = false;
-        Check(DisplayTemplate.AutomaticText(defaults).StartsWith("FPS: {fps_percent}"),
+        Check(DisplayTemplate.AutomaticText(defaults).StartsWith("FPS: {fps_percent:3}"),
             "Automatic template follows indicator and FPS format changes");
         Check(DisplayTemplate.Placeholders.All(item => item.ToString().Length > item.Token.Length),
             "Every placeholder has a description distinct from the inserted token");
@@ -301,8 +301,12 @@ static class DisplayTests
             var initial = store.Load(out var warning);
             Check(initial.Cpu && warning == null && !Directory.Exists(directory), "Missing settings use defaults without writing");
             Check(initial.CaptureMode == CaptureMode.Pointer, "First-run capture follows the pointer");
-            Check(initial.DisplayText == "Target: {target}\r\nCPU: {cpu} GPU: {gpu}\r\nFPS: {fps_number} 1% Low: {low}\r\nRAM: {ram} DRAM: {vram}",
-                "First-run settings load the exact four-line template");
+            Check(initial.DisplayText == "Target: {target}\r\nCPU: {cpu:3} GPU: {gpu:3}\r\nFPS: {fps_number:3} 1% Low: {low:2}\r\nRAM: {ram:2} DRAM: {vram:2}",
+                "First-run settings show the four-line template with explicit digit widths");
+            string formerDefault = "Target: {target}\nCPU: {cpu} GPU: {gpu}\nFPS: {fps_number} 1% Low: {low}\nRAM: {ram} DRAM: {vram}";
+            Check(DisplayTemplate.EditorText(formerDefault) == initial.DisplayText &&
+                DisplayTemplate.EditorText(formerDefault.Replace("{gpu}", "{gpu:2}")).Contains("CPU: {cpu} GPU: {gpu:2}"),
+                "The editor shows widths on the old factory template and preserves a customized template");
             var readings = new LiveMetrics {
                 CaptureTarget = "javaw.exe", CaptureWindowTitle = "Minecraft",
                 Cpu = 10, Gpu = 20, Fps = 90, Low = 30, Ram = 52, Dedicated = 4UL << 30

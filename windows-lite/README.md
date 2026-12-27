@@ -80,10 +80,12 @@ CPU、GPU 和 FPS 系列占位符默认保留三位整数宽度，其余数值�
 
 ```text
 Target: {target}
-CPU: {cpu} GPU: {gpu}
-FPS: {fps_number} 1% Low: {low}
-RAM: {ram} DRAM: {vram}
+CPU: {cpu:3} GPU: {gpu:3}
+FPS: {fps_number:3} 1% Low: {low:2}
+RAM: {ram:2} DRAM: {vram:2}
 ```
+
+设置窗口可以拖动边缘或最大化。向下拉高窗口会增加模板编辑区高度。拖动编辑区与实时预览之间的分隔条，可以分别调整两边的宽度。
 
 「显示编辑器」中的「宽度（像素）」可设为 156–1920，默认 400。要做成横条，把需要的指标写在同一行，再按屏幕宽度调大上限。纯文字样式会随内容宽度收缩。
 

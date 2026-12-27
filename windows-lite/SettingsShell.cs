@@ -61,6 +61,7 @@ internal sealed class PreviewSurface : Control
 
 internal sealed class SettingsShell : Form
 {
+    const int InitialClientHeight = 620;
     static readonly Color Ink = Color.FromArgb(28, 41, 58);
     static readonly Color Muted = Color.FromArgb(74, 91, 109);
     static readonly Color Accent = Color.FromArgb(26, 86, 174);
@@ -78,7 +79,8 @@ internal sealed class SettingsShell : Form
     {
         Text = "Frame Meter Lite";
         Icon = icon;
-        ClientSize = new Size(1000, 620);
+        FormBorderStyle = FormBorderStyle.Sizable;
+        ClientSize = new Size(1000, InitialClientHeight);
         MinimumSize = new Size(820, 475);
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -88,7 +90,7 @@ internal sealed class SettingsShell : Form
         Font = bodyFont = new Font("Segoe UI", 9.5f);
         titleFont = new Font(Font.FontFamily, 17, FontStyle.Bold);
 
-        var body = new Panel { Dock = DockStyle.Fill };
+        var body = new Panel { Dock = DockStyle.Fill, Size = ClientSize };
         content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(22, 20, 22, 12), AutoScroll = true };
         sidebar = new FlowLayoutPanel {
             FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Left, Width = 160,
@@ -98,10 +100,15 @@ internal sealed class SettingsShell : Form
             Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft,
             BackColor = Color.FromArgb(242, 246, 250), Height = 56, Padding = new Padding(12, 9, 12, 0)
         };
-        var previewPane = new Panel {
-            Dock = DockStyle.Right, Width = 270, Padding = new Padding(14, 20, 14, 17),
-            BackColor = Color.FromArgb(244, 247, 251)
+        var split = new SplitContainer {
+            Dock = DockStyle.Fill, Orientation = Orientation.Vertical, Size = new Size(840, 564),
+            SplitterWidth = 6, SplitterDistance = 564, Panel1MinSize = 320, Panel2MinSize = 180,
+            BackColor = Color.FromArgb(232, 239, 248), TabStop = false
         };
+        split.Panel1.Controls.Add(content);
+        var previewPane = split.Panel2;
+        previewPane.Padding = new Padding(14, 20, 14, 17);
+        previewPane.BackColor = Color.FromArgb(244, 247, 251);
         var previewTitle = new Label { Text = UiLanguage.Text("实时预览"), Dock = DockStyle.Top, Height = 27, ForeColor = Ink };
         var previewHelp = new Label {
             Text = UiLanguage.Text("在桌面上拖动浮窗可调整位置。"), Dock = DockStyle.Bottom, Height = 37,
@@ -124,11 +131,23 @@ internal sealed class SettingsShell : Form
         sidebar.Controls.Add(brand);
         Disposed += (sender, args) => { mark.Image.Dispose(); titleFont.Dispose(); bodyFont.Dispose(); };
 
-        body.Controls.Add(content);
-        body.Controls.Add(previewPane);
+        body.Controls.Add(split);
         body.Controls.Add(sidebar);
         Controls.Add(body);
         Controls.Add(Footer);
+    }
+
+    internal void GrowEditorWithWindow(TextBox editor, int initialHeight)
+    {
+        void ResizeEditor(object sender, EventArgs args)
+        {
+            float scale = DeviceDpi / 96f;
+            int extraHeight = Math.Max(0, ClientSize.Height - (int)Math.Round(InitialClientHeight * scale));
+            editor.Height = (int)Math.Round(initialHeight * scale) + extraHeight;
+        }
+
+        ClientSizeChanged += ResizeEditor;
+        Shown += ResizeEditor;
     }
 
     internal TableLayoutPanel Page(string name)

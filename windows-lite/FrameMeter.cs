@@ -625,8 +625,10 @@ sealed class FrameMeter : ApplicationContext
         var chooseBackground = new Button { Text = UiLanguage.Text("选择底色"), AutoSize = true };
         SettingsShell.StyleButton(chooseAccent, false);
         SettingsShell.StyleButton(chooseBackground, false);
+        const int templateHeight = 140;
         var templateBox = new TextBox { Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical,
-            Height = 140, MaxLength = DisplayTemplate.MaxTemplateLength };
+            Height = templateHeight, MaxLength = DisplayTemplate.MaxTemplateLength };
+        window.GrowEditorWithWindow(templateBox, templateHeight);
         bool automaticTemplate = string.IsNullOrWhiteSpace(saved.DisplayText);
         bool updatingTemplate = false;
         templateBox.Text = DisplayTemplate.EditorText(automaticTemplate ? DisplayTemplate.AutomaticText(saved) : saved.DisplayText);

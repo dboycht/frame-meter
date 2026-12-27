@@ -52,11 +52,23 @@ internal sealed class DisplayTemplate
         return key.StartsWith("fps", StringComparison.OrdinalIgnoreCase) ||
             key.Equals("cpu", StringComparison.OrdinalIgnoreCase) || key.Equals("gpu", StringComparison.OrdinalIgnoreCase) ? 3 : 2;
     }
+
+    static string TokenWithWidth(string key)
+    {
+        switch (key) {
+        case "game":
+        case "target":
+        case "targetTitle":
+            return "{" + key + "}";
+        default:
+            return "{" + key + ":" + DefaultDigits(key) + "}";
+        }
+    }
     internal sealed class Placeholder
     {
         internal readonly string Key;
         readonly string description;
-        internal string Token { get { return "{" + Key + (Key == "game" || Key == "target" || Key == "targetTitle" ? "" : ":" + DefaultDigits(Key)) + "}"; } }
+        internal string Token { get { return TokenWithWidth(Key); } }
         internal Placeholder(string key, string description) { Key = key; this.description = description; }
         public override string ToString() { return Token + "  " + description; }
     }
@@ -79,7 +91,8 @@ internal sealed class DisplayTemplate
         new Placeholder("targetTitle", UiLanguage.Text("当前捕获的窗口标题"))
     };
     static readonly string[] MacMetrics = { "battery", "disk", "down", "up" };
-    internal const string DefaultText = "Target: {target}\r\nCPU: {cpu} GPU: {gpu}\r\nFPS: {fps_number} 1% Low: {low}\r\nRAM: {ram} DRAM: {vram}";
+    const string LegacyDefaultText = "Target: {target}\r\nCPU: {cpu} GPU: {gpu}\r\nFPS: {fps_number} 1% Low: {low}\r\nRAM: {ram} DRAM: {vram}";
+    internal static readonly string DefaultText = Tokens.Replace(LegacyDefaultText, token => TokenWithWidth(token.Groups[1].Value));
 
     readonly Options options;
     readonly string[] lines;
@@ -119,7 +132,8 @@ internal sealed class DisplayTemplate
     internal static string EditorText(string text)
     {
         // WinForms EDIT needs CRLF even when XML or a portable preset supplies LF.
-        return NormalizeLineEndings(text).Replace("\n", "\r\n");
+        string windowsText = NormalizeLineEndings(text).Replace("\n", "\r\n");
+        return windowsText == LegacyDefaultText ? DefaultText : windowsText;
     }
 
     internal IList<OverlayRow> Render(LiveMetrics data, IDictionary<string, MetricHistory> history = null,
@@ -250,7 +264,7 @@ internal sealed class DisplayTemplate
     {
         var lines = AutomaticItems(options).Select(item => {
             string label = item.Value.Replace("{", "{{").Replace("}", "}}");
-            return (label.Length == 0 ? "" : label + ": ") + "{" + item.Key + "}";
+            return (label.Length == 0 ? "" : label + ": ") + TokenWithWidth(item.Key);
         });
         return string.Join(Environment.NewLine, lines.Concat((options.ForeignMetrics ?? new string[0])
             .Select(key => key + ": —")).Take(MaxRows));
