@@ -95,6 +95,7 @@ public class DisplayProfile
 
 public sealed class Options : DisplayProfile
 {
+    public string Language = "";
     public string ProcessName = "";
     public int Target = 144, RefreshInterval = 350;
     public int X = int.MinValue, Y = int.MinValue;

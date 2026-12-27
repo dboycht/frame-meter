@@ -76,7 +76,24 @@ static class DisplayTests
         CheckAutomaticTemplateAndElevation();
         CheckCaptureLifecycle();
         CheckSettingsRecovery();
+        CheckGeneralSettings();
         Console.WriteLine(checks + " cross-platform Windows Lite display checks passed.");
+    }
+
+    static void CheckGeneralSettings()
+    {
+        Check(!UiLanguage.UsesEnglish("", "zh") && UiLanguage.UsesEnglish("", "en") &&
+            !UiLanguage.UsesEnglish("zh", "en") && UiLanguage.UsesEnglish("en", "zh"),
+            "UI follows the system unless the user selects a language");
+        UiLanguage.Apply("en");
+        Check(UiLanguage.Text("设置") == "Settings" && UiLanguage.Format("已识别 {0}，保存后开始采集。", "game.exe") ==
+            "Detected game.exe. Save to start capture.", "English catalog is embedded and formats dynamic messages");
+        UiLanguage.Apply("zh");
+        Check(UiLanguage.Text("设置") == "设置", "Chinese remains available after switching");
+        const string executable = @"C:\Tools\Frame Meter Lite\FrameMeterLite.exe";
+        string command = LoginStartup.Command(executable);
+        Check(command == "\"" + executable + "\" --login-start" && LoginStartup.Matches(command, executable)
+            && !LoginStartup.Matches(command, @"C:\Other\FrameMeterLite.exe"), "Login command quotes the portable path and identifies the matching build");
     }
 
     static void CheckAutomaticTemplateAndElevation()
@@ -158,9 +175,10 @@ static class DisplayTests
             settings.Items.Add(new DisplayItem { Template = "{cpu}", Appearance = ItemAppearance.Bars });
             store.Save(settings);
             settings.FontSize = 30;
+            settings.Language = "en";
             store.Save(settings);
             Options restored = store.Load(out warning);
-            Check(warning == null && restored.FontSize == 30 && restored.X == 40 && restored.ItemColumns == 4 &&
+            Check(warning == null && restored.FontSize == 30 && restored.X == 40 && restored.ItemColumns == 4 && restored.Language == "en" &&
                 restored.Items[0].Appearance == ItemAppearance.Bars, "Atomic replacement retains valid settings and display items");
             byte[] good = File.ReadAllBytes(path);
             try {

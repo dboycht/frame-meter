@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import UniformTypeIdentifiers
 
 private final class ScrollDocument: NSView {
@@ -7,29 +8,33 @@ private final class ScrollDocument: NSView {
 
 final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDelegate {
     var onPreview: ((Preferences) -> Void)?
-    var onSave: ((Preferences) throws -> Void)?
+    var onSave: ((Preferences, Bool?) throws -> Void)?
     var onClose: ((Bool) -> Void)?
     var onResetPosition: (() -> Void)?
     let preview = DashboardView(preview: true)
+    var hasFontPreviews: Bool { family.itemArray.contains { $0.attributedTitle?.string.hasSuffix("Aa 123") == true } }
 
     private var draft: Preferences
     private var saved = false
     private let style = NSPopUpButton()
     private let family = NSPopUpButton()
+    private let language = NSPopUpButton()
+    private let login = NSButton(checkboxWithTitle: UiLanguage.text("登录后自动启动"), target: nil, action: nil)
+    private let loginStatus: SMAppService.Status?
     private var families: [String] = []
     private let fontPointSize = NSSlider(value: 18, minValue: 10, maxValue: 42, target: nil, action: nil)
     private let width = NSSlider(value: 345, minValue: 185, maxValue: 560, target: nil, action: nil)
     private let opacity = NSSlider(value: 88, minValue: 20, maxValue: 100, target: nil, action: nil)
     private let spacing = NSSlider(value: 7, minValue: 2, maxValue: 24, target: nil, action: nil)
     private let refresh = NSSlider(value: 1000, minValue: 500, maxValue: 3000, target: nil, action: nil)
-    private let history = NSButton(checkboxWithTitle: "显示微型趋势线", target: nil, action: nil)
+    private let history = NSButton(checkboxWithTitle: UiLanguage.text("显示微型趋势线"), target: nil, action: nil)
     private let historyLength = NSSlider(value: 30, minValue: 10, maxValue: 120, target: nil, action: nil)
     private let presets = NSPopUpButton()
     private let itemEditor = DisplayItemEditor()
-    private let presetStatus = NSTextField(wrappingLabelWithString: "选中预设并应用，可在保存前继续修改。")
+    private let presetStatus = NSTextField(wrappingLabelWithString: UiLanguage.text("选中预设并应用，可在保存前继续修改。"))
     private let columns = NSPopUpButton()
     private let itemColumns = NSPopUpButton()
-    private let transparent = NSButton(checkboxWithTitle: "透明底板", target: nil, action: nil)
+    private let transparent = NSButton(checkboxWithTitle: UiLanguage.text("透明底板"), target: nil, action: nil)
     private let foreground = NSColorWell()
     private let accent = NSColorWell()
     private let background = NSColorWell()
@@ -39,13 +44,14 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
     private var checks: [(Metric, NSButton)] = []
     private var sliderLabels: [(NSSlider, NSTextField, String)] = []
 
-    init(_ preferences: Preferences) {
+    init(_ preferences: Preferences, loginStatus: SMAppService.Status? = nil) {
         draft = preferences
+        self.loginStatus = loginStatus
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 750, height: 530),
                               styleMask: [.titled, .closable, .resizable],
                               backing: .buffered, defer: false)
         super.init(window: window)
-        window.title = "Frame Meter Lite 设置"
+        window.title = UiLanguage.text("Frame Meter Lite 设置")
         window.delegate = self
         window.minSize = NSSize(width: 650, height: 470)
         window.isReleasedWhenClosed = false
@@ -57,38 +63,51 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
 
     private func construct(_ window: NSWindow) {
         let tabs = NSTabView()
+        let general = NSStackView()
         let appearance = NSStackView()
         let editor = NSStackView()
         let items = NSStackView()
         let metrics = NSStackView()
         let presetPage = NSStackView()
-        addPage("外观", appearance, to: tabs)
-        addPage("显示模板", editor, to: tabs)
-        addPage("独立显示项", items, to: tabs)
-        addPage("监控指标", metrics, to: tabs)
-        addPage("显示预设", presetPage, to: tabs)
-        itemColumns.addItems(withTitles: ["沿用原有布局", "一列", "两列", "三列", "四列"])
-        items.addArrangedSubview(row("独立项列数", itemColumns))
+        addPage(UiLanguage.text("外观"), appearance, to: tabs)
+        addPage(UiLanguage.text("模板"), editor, to: tabs)
+        addPage(UiLanguage.text("项目"), items, to: tabs)
+        addPage(UiLanguage.text("指标"), metrics, to: tabs)
+        addPage(UiLanguage.text("预设"), presetPage, to: tabs)
+        addPage(UiLanguage.text("常规"), general, to: tabs)
+        language.addItems(withTitles: [UiLanguage.text("跟随系统"), "简体中文", "English"])
+        login.state = (loginStatus == .enabled || loginStatus == .requiresApproval) ? .on : .off
+        login.isEnabled = loginStatus != nil
+        general.addArrangedSubview(row(UiLanguage.text("界面语言"), language))
+        general.addArrangedSubview(NSTextField(labelWithString: UiLanguage.text("选择的语言将在保存后生效。")))
+        general.addArrangedSubview(login)
+        if loginStatus == .requiresApproval {
+            general.addArrangedSubview(NSTextField(labelWithString: UiLanguage.text("系统设置中等待批准")))
+        }
+        general.addArrangedSubview(button(UiLanguage.text("打开登录项设置"), #selector(openLoginSettings)))
+        itemColumns.addItems(withTitles: [UiLanguage.text("沿用原有布局"), UiLanguage.text("一列"), UiLanguage.text("两列"), UiLanguage.text("三列"), UiLanguage.text("四列")])
+        items.addArrangedSubview(row(UiLanguage.text("独立项列数"), itemColumns))
         itemEditor.attach(to: items)
         itemEditor.onChange = { [weak self] in self?.update() }
 
         style.addItems(withTitles: OverlayMode.allCases.map(\.title))
         style.selectItem(at: OverlayMode.allCases.firstIndex(of: draft.mode) ?? 0)
         families = NSFontManager.shared.availableFontFamilies
-        columns.addItems(withTitles: ["一列", "两列", "三列"])
-        appearance.addArrangedSubview(row("显示样式", style))
-        appearance.addArrangedSubview(row("字体", family))
-        slider("字号", fontPointSize, " pt", on: appearance)
-        appearance.addArrangedSubview(row("文字颜色", foreground))
-        appearance.addArrangedSubview(row("强调色", accent))
-        appearance.addArrangedSubview(row("底色", background))
-        appearance.addArrangedSubview(row("底板", transparent))
-        slider("不透明度", opacity, "%", on: appearance)
-        slider("内容宽度", width, " pt", on: appearance)
-        appearance.addArrangedSubview(row("仪表盘列数", columns))
-        slider("指标间距", spacing, " pt", on: appearance)
+        columns.addItems(withTitles: [UiLanguage.text("一列"), UiLanguage.text("两列"), UiLanguage.text("三列")])
+        appearance.addArrangedSubview(row(UiLanguage.text("显示样式"), style))
+        appearance.addArrangedSubview(row(UiLanguage.text("字体"), family))
+        family.widthAnchor.constraint(equalToConstant: 220).isActive = true
+        slider(UiLanguage.text("字号"), fontPointSize, " pt", on: appearance)
+        appearance.addArrangedSubview(row(UiLanguage.text("文字颜色"), foreground))
+        appearance.addArrangedSubview(row(UiLanguage.text("强调色"), accent))
+        appearance.addArrangedSubview(row(UiLanguage.text("底色"), background))
+        appearance.addArrangedSubview(row(UiLanguage.text("底板"), transparent))
+        slider(UiLanguage.text("不透明度"), opacity, "%", on: appearance)
+        slider(UiLanguage.text("内容宽度"), width, " pt", on: appearance)
+        appearance.addArrangedSubview(row(UiLanguage.text("仪表盘列数"), columns))
+        slider(UiLanguage.text("指标间距"), spacing, " pt", on: appearance)
 
-        let description = NSTextField(wrappingLabelWithString: "每行一个显示项。留空时按「监控指标」显示。")
+        let description = NSTextField(wrappingLabelWithString: UiLanguage.text("每行一个显示项。留空时按「监控指标」显示。"))
         description.textColor = .secondaryLabelColor
         editor.addArrangedSubview(description)
         description.widthAnchor.constraint(lessThanOrEqualTo: editor.widthAnchor).isActive = true
@@ -111,11 +130,11 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
         editor.addArrangedSubview(scrollingEditor)
         scrollingEditor.widthAnchor.constraint(equalTo: editor.widthAnchor).isActive = true
 
-        let captions = ["CPU", "内存占用", "已用内存", "物理内存", "内存容量", "电池", "启动卷", "网络下行", "网络上行",
-                        "系统热状态", "交换空间", "电池供电"]
+        let captions = ["CPU", UiLanguage.text("内存占用"), UiLanguage.text("已用内存"), UiLanguage.text("物理内存"), UiLanguage.text("内存容量"), UiLanguage.text("电池"), UiLanguage.text("启动卷"), UiLanguage.text("网络下行"), UiLanguage.text("网络上行"),
+                        UiLanguage.text("系统热状态"), UiLanguage.text("交换空间"), UiLanguage.text("电池供电")]
         tokens.addItems(withTitles: zip(Template.tokens, captions).map { "{\($0.0)}  \($0.1)" })
-        let actions = NSStackView(views: [tokens, button("插入", #selector(insertToken)), button("示例", #selector(example)),
-                                          button("恢复自动", #selector(clearTemplate))])
+        let actions = NSStackView(views: [tokens, button(UiLanguage.text("插入"), #selector(insertToken)), button(UiLanguage.text("示例"), #selector(example)),
+                                          button(UiLanguage.text("恢复自动"), #selector(clearTemplate))])
         actions.orientation = .horizontal
         actions.alignment = .centerY
         editor.addArrangedSubview(actions)
@@ -129,32 +148,32 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
             checks.append((metric, checkbox))
             metrics.addArrangedSubview(checkbox)
         }
-        slider("刷新间隔", refresh, " ms", on: metrics)
+        slider(UiLanguage.text("刷新间隔"), refresh, " ms", on: metrics)
         metrics.addArrangedSubview(history)
-        slider("历史长度", historyLength, " 点", on: metrics)
-        let details = NSTextField(wrappingLabelWithString: "启动卷显示主目录所在卷的已用容量。热状态用系统等级表示。无内置电池时，供电状态显示不适用。")
+        slider(UiLanguage.text("历史点数"), historyLength, "", on: metrics)
+        let details = NSTextField(wrappingLabelWithString: UiLanguage.text("启动卷显示主目录所在卷的已用容量。热状态用系统等级表示。无内置电池时，供电状态显示不适用。"))
         details.textColor = .secondaryLabelColor
         metrics.addArrangedSubview(details)
         details.widthAnchor.constraint(lessThanOrEqualTo: metrics.widthAnchor).isActive = true
-        presetPage.addArrangedSubview(row("显示预设", presets))
+        presetPage.addArrangedSubview(row(UiLanguage.text("显示预设"), presets))
         presetPage.addArrangedSubview(NSStackView(views: [
-            button("应用", #selector(applyPreset)), button("存为新预设…", #selector(savePreset)),
-            button("移除自定义预设", #selector(removePreset))
+            button(UiLanguage.text("应用"), #selector(applyPreset)), button(UiLanguage.text("存为新预设…"), #selector(savePreset)),
+            button(UiLanguage.text("移除自定义预设"), #selector(removePreset))
         ]))
         presetPage.addArrangedSubview(NSStackView(views: [
-            button("导入 JSON…", #selector(importPreset)), button("导出当前…", #selector(exportPreset))
+            button(UiLanguage.text("导入 JSON…"), #selector(importPreset)), button(UiLanguage.text("导出当前…"), #selector(exportPreset))
         ]))
         presetStatus.textColor = .secondaryLabelColor
         presetPage.addArrangedSubview(presetStatus)
         presetStatus.widthAnchor.constraint(lessThanOrEqualTo: presetPage.widthAnchor).isActive = true
 
-        let previewTitle = NSTextField(labelWithString: "实时预览")
+        let previewTitle = NSTextField(labelWithString: UiLanguage.text("实时预览"))
         previewTitle.font = .systemFont(ofSize: 14, weight: .semibold)
-        let hint = NSTextField(wrappingLabelWithString: "设置打开时可拖动桌面浮窗。保存或取消后恢复鼠标穿透。")
+        let hint = NSTextField(wrappingLabelWithString: UiLanguage.text("设置打开时可拖动桌面浮窗。保存或取消后恢复鼠标穿透。"))
         hint.textColor = .secondaryLabelColor
         preview.translatesAutoresizingMaskIntoConstraints = false
         preview.heightAnchor.constraint(equalToConstant: 280).isActive = true
-        let aside = NSStackView(views: [previewTitle, preview, button("移到屏幕右上角", #selector(resetPosition)), hint])
+        let aside = NSStackView(views: [previewTitle, preview, button(UiLanguage.text("移到屏幕右上角"), #selector(resetPosition)), hint])
         aside.orientation = .vertical
         aside.alignment = .leading
         aside.distribution = .fill
@@ -170,9 +189,9 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
         tabs.heightAnchor.constraint(greaterThanOrEqualToConstant: 395).isActive = true
         tabs.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        let cancel = button("取消", #selector(cancel))
+        let cancel = button(UiLanguage.text("取消"), #selector(cancel))
         cancel.keyEquivalent = "\u{1b}"
-        let save = button("保存并锁定", #selector(save))
+        let save = button(UiLanguage.text("保存并锁定"), #selector(save))
         save.keyEquivalent = "\r"
         let footer = NSStackView(views: [cancel, save])
         footer.orientation = .horizontal
@@ -192,7 +211,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
             footer.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -14)
         ])
 
-        let controls: [NSControl] = [style, family, columns, itemColumns, transparent, foreground, accent, background,
+        let controls: [NSControl] = [language, style, family, columns, itemColumns, transparent, foreground, accent, background,
                                     fontPointSize, width, opacity, spacing, refresh, history, historyLength]
         controls.forEach { $0.target = self; $0.action = #selector(update) }
         loadControls()
@@ -203,11 +222,20 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
     private func loadControls() {
         itemEditor.restore(draft)
         style.selectItem(at: OverlayMode.allCases.firstIndex(of: draft.mode) ?? 0)
-        family.removeAllItems()
-        family.addItem(withTitle: "系统字体")
-        if !draft.fontFamily.isEmpty && !families.contains(draft.fontFamily) { families.append(draft.fontFamily) }
-        families.sort { $0.localizedStandardCompare($1) == .orderedAscending }
-        family.addItems(withTitles: families)
+        if family.numberOfItems == 0 || (!draft.fontFamily.isEmpty && !families.contains(draft.fontFamily)) {
+            if !draft.fontFamily.isEmpty && !families.contains(draft.fontFamily) { families.append(draft.fontFamily) }
+            families.sort { $0.localizedStandardCompare($1) == .orderedAscending }
+            family.removeAllItems()
+            family.addItem(withTitle: UiLanguage.text("系统字体"))
+            family.addItems(withTitles: families)
+            for (index, name) in families.enumerated() {
+                let face = NSFontManager.shared.font(withFamily: name, traits: [], weight: 5, size: NSFont.systemFontSize)
+                if let face {
+                    family.item(at: index + 1)?.attributedTitle = NSAttributedString(
+                        string: name + "  Aa 123", attributes: [.font: face])
+                }
+            }
+        }
         family.selectItem(at: draft.fontFamily.isEmpty ? 0 : (families.firstIndex(of: draft.fontFamily) ?? 0) + 1)
         columns.selectItem(at: draft.columns - 1)
         itemColumns.selectItem(at: draft.itemColumns ?? 0)
@@ -223,6 +251,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
         history.state = draft.showHistory == true ? .on : .off
         historyLength.integerValue = draft.historyLength ?? 30
         template.string = draft.template
+        language.selectItem(at: draft.language == "zh" ? 1 : draft.language == "en" ? 2 : 0)
         for (metric, checkbox) in checks { checkbox.state = draft.metrics.contains(metric) ? .on : .off }
     }
 
@@ -230,7 +259,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
 
     private func reloadPresets() {
         presets.removeAllItems()
-        presets.addItems(withTitles: availablePresets.map(\.name))
+        presets.addItems(withTitles: UserPreset.builtIn.map { UiLanguage.text($0.name) } + (draft.presets ?? []).map(\.name))
     }
 
     @objc private func importPreset() {
@@ -247,8 +276,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
                 self.update()
                 let unknown = Template.referenced(by: self.draft).subtracting(Template.tokens)
                     .union(imported.unknownMetrics).sorted()
-                let detail = unknown.isEmpty ? "" : "。不可用指标 " + unknown.prefix(4).joined(separator: "、")
-                self.presetStatus.stringValue = "已预览「\(imported.name)」，保存后应用" + detail
+                let detail = unknown.isEmpty ? "" : " " + UiLanguage.text("不可用指标：") + " " + unknown.prefix(4).joined(separator: ", ")
+                self.presetStatus.stringValue = UiLanguage.format("已预览「{0}」，保存后应用。", imported.name) + detail
             } catch {
                 self.presetStatus.stringValue = error.localizedDescription
             }
@@ -266,7 +295,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
             guard response == .OK, let url = panel.url, let self else { return }
             do {
                 try PresetExchange.encode(snapshot, name: "Frame Meter Display").write(to: url, options: .atomic)
-                self.presetStatus.stringValue = "已导出当前显示草稿。"
+                self.presetStatus.stringValue = UiLanguage.text("已导出当前显示草稿。")
             } catch {
                 self.presetStatus.stringValue = error.localizedDescription
             }
@@ -280,26 +309,27 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
         draft = selected.apply(to: draft)
         loadControls()
         update()
-        presetStatus.stringValue = "正在预览「\(selected.name)」。保存才会应用。"
+        presetStatus.stringValue = UiLanguage.format("已预览「{0}」，保存后应用。",
+            index < UserPreset.builtIn.count ? UiLanguage.text(selected.name) : selected.name)
     }
 
     @objc private func savePreset() {
         guard let window else { return }
         guard (draft.presets?.count ?? 0) < 30 else {
-            presetStatus.stringValue = "最多保存 30 个自定义预设。"
+            presetStatus.stringValue = UiLanguage.text("最多保存 30 个自定义预设。")
             return
         }
         guard template.string == Template.limit(template.string) else {
-            presetStatus.stringValue = "请先把模板缩短至 10 行、900 个字符以内。"
+            presetStatus.stringValue = UiLanguage.text("请先把模板缩短至 10 行、900 个字符以内。")
             return
         }
         update()
         let prompt = NSAlert()
-        prompt.messageText = "保存新的显示预设"
-        prompt.addButton(withTitle: "加入列表")
-        prompt.addButton(withTitle: "取消")
+        prompt.messageText = UiLanguage.text("保存新的显示预设")
+        prompt.addButton(withTitle: UiLanguage.text("加入列表"))
+        prompt.addButton(withTitle: UiLanguage.text("取消"))
         let name = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
-        name.placeholderString = "预设名称"
+        name.placeholderString = UiLanguage.text("预设名称")
         prompt.accessoryView = name
         prompt.window.initialFirstResponder = name
         prompt.beginSheetModal(for: window) { [weak self] result in
@@ -307,7 +337,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
             let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !title.isEmpty, title.count <= 30,
                   !self.availablePresets.contains(where: { $0.name.localizedCaseInsensitiveCompare(title) == .orderedSame }) else {
-                self.presetStatus.stringValue = "请输入不重名的名称，最多 30 个字符。"
+                self.presetStatus.stringValue = UiLanguage.text("请输入不重名的名称，最多 30 个字符。")
                 return
             }
             var items = self.draft.presets ?? []
@@ -315,7 +345,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
             self.draft.presets = items
             self.reloadPresets()
             self.presets.selectItem(at: self.availablePresets.count - 1)
-            self.presetStatus.stringValue = "已加入「\(title)」，点保存后写入。"
+            self.presetStatus.stringValue = UiLanguage.format("已加入「{0}」，点保存后写入。", title)
         }
     }
 
@@ -323,13 +353,13 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
         var current = draft.presets ?? []
         let index = presets.indexOfSelectedItem - UserPreset.builtIn.count
         guard current.indices.contains(index) else {
-            presetStatus.stringValue = "请选择要移除的自定义预设。"
+            presetStatus.stringValue = UiLanguage.text("请选择要移除的自定义预设。")
             return
         }
         let name = current.remove(at: index).name
         draft.presets = current
         reloadPresets()
-        presetStatus.stringValue = "已从草稿移除「\(name)」。取消可恢复。"
+        presetStatus.stringValue = UiLanguage.format("已从草稿移除「{0}」。取消可恢复。", name)
     }
 
     private func addPage(_ title: String, _ stack: NSStackView, to tabs: NSTabView) {
@@ -383,6 +413,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
     }
 
     @objc private func update() {
+        draft.language = language.indexOfSelectedItem == 1 ? "zh" : language.indexOfSelectedItem == 2 ? "en" : nil
         draft.useDisplayItems = itemEditor.isEnabled
         draft.displayItems = itemEditor.displayItems
         draft.mode = OverlayMode.allCases[max(0, style.indexOfSelectedItem)]
@@ -403,9 +434,9 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
         draft.metrics = checks.filter { $0.1.state == .on }.map { $0.0 }
         draft.template = Template.limit(template.string)
         let unknown = Template.referenced(draft.template).subtracting(Template.tokens).sorted()
-        templateStatus.stringValue = draft.template != template.string ? "预览最多取 10 行、900 个字符。"
-            : unknown.isEmpty ? "双花括号可输入原样花括号，例 {{cpu}}。"
-            : "原样保留未识别占位符 " + unknown.prefix(4).joined(separator: "、")
+        templateStatus.stringValue = draft.template != template.string ? UiLanguage.text("预览最多取 10 行、900 个字符。")
+            : unknown.isEmpty ? UiLanguage.text("双花括号可输入原样花括号，例 {{cpu}}。")
+            : UiLanguage.text("原样保留未识别占位符") + " " + unknown.prefix(4).joined(separator: ", ")
         style.isEnabled = !itemEditor.isEnabled
         columns.isEnabled = itemEditor.isEnabled ? draft.itemColumns == nil : draft.mode == .dashboard
         itemColumns.isEnabled = itemEditor.isEnabled
@@ -426,17 +457,20 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate, NSTextViewDele
     @objc private func clearTemplate() { template.string = ""; update() }
     @objc private func cancel() { close() }
     @objc private func resetPosition() { onResetPosition?() }
+    @objc private func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
 
     @objc private func save() {
         guard template.string == Template.limit(template.string) else {
             let alert = NSAlert()
-            alert.messageText = "模板最多 10 行、900 个字符"
+            alert.messageText = UiLanguage.text("模板最多 10 行、900 个字符")
             if let window { alert.beginSheetModal(for: window) }
             return
         }
         update()
         do {
-            try onSave?(draft.normalized())
+            let hadLogin = loginStatus == .enabled || loginStatus == .requiresApproval
+            let wantsLogin = login.state == .on
+            try onSave?(draft.normalized(), loginStatus != nil && wantsLogin != hadLogin ? wantsLogin : nil)
             saved = true
             close()
         } catch {

@@ -35,7 +35,7 @@ internal static class StartupElevation
             using (Process child = Process.Start(RestartCommand(executable))) {
                 if (child != null) return true;
             }
-            error = "Windows 未启动管理员实例。";
+            error = UiLanguage.Text("Windows 未启动管理员实例。");
         } catch (Win32Exception failure) {
             if (failure.NativeErrorCode != 1223) error = failure.Message;
         } catch (InvalidOperationException failure) { error = failure.Message; }

@@ -44,20 +44,20 @@ internal sealed class DisplayTemplate
         public override string ToString() { return Token + "  " + description; }
     }
     internal static readonly Placeholder[] Placeholders = {
-        new Placeholder("fps", "实时帧率（带 FPS 单位）"),
-        new Placeholder("fps_number", "实时帧率（仅数字）"),
-        new Placeholder("fps_percent", "实时帧率占目标帧率的比例"),
-        new Placeholder("fps_target", "设定的目标帧率"),
-        new Placeholder("low", "最慢 1% 帧换算的帧率"),
-        new Placeholder("cpu", "系统 CPU 使用率"),
-        new Placeholder("gpu", "GPU 使用率"),
-        new Placeholder("ram", "系统内存使用率"),
-        new Placeholder("ram_used", "已用系统内存"),
-        new Placeholder("ram_total", "物理内存总量"),
-        new Placeholder("ram_capacity", "已用系统内存 / 总量"),
-        new Placeholder("vram", "已用专用显存"),
-        new Placeholder("shared_vram", "已用共享显存"),
-        new Placeholder("game", "当前采集的游戏进程名")
+        new Placeholder("fps", UiLanguage.Text("实时帧率（带 FPS 单位）")),
+        new Placeholder("fps_number", UiLanguage.Text("实时帧率（仅数字）")),
+        new Placeholder("fps_percent", UiLanguage.Text("实时帧率占目标帧率的比例")),
+        new Placeholder("fps_target", UiLanguage.Text("设定的目标帧率")),
+        new Placeholder("low", UiLanguage.Text("最慢 1% 帧换算的帧率")),
+        new Placeholder("cpu", UiLanguage.Text("系统 CPU 使用率")),
+        new Placeholder("gpu", UiLanguage.Text("GPU 使用率")),
+        new Placeholder("ram", UiLanguage.Text("系统内存使用率")),
+        new Placeholder("ram_used", UiLanguage.Text("已用系统内存")),
+        new Placeholder("ram_total", UiLanguage.Text("物理内存总量")),
+        new Placeholder("ram_capacity", UiLanguage.Text("已用系统内存 / 总量")),
+        new Placeholder("vram", UiLanguage.Text("已用专用显存")),
+        new Placeholder("shared_vram", UiLanguage.Text("已用共享显存")),
+        new Placeholder("game", UiLanguage.Text("当前采集的游戏进程名"))
     };
     static readonly string[] MacMetrics = { "battery", "disk", "down", "up" };
     internal const string DefaultText = "CPU: {cpu} GPU: {gpu}\r\nFPS: {fps_number} 1% Low: {low}\r\nRAM: {ram} DRAM: {vram}";
@@ -113,17 +113,17 @@ internal sealed class DisplayTemplate
             { "fps", Numeric(options.FpsLabel, data.Fps, " FPS", target) },
             { "fps_number", Numeric(options.FpsLabel, data.Fps, "", target) },
             { "fps_percent", Numeric(options.FpsLabel, data.Fps * 100 / target, "%", 100) },
-            { "fps_target", new OverlayRow { Label = "目标帧率", Value = Number(target, " FPS"), Numeric = true, Raw = target } },
+            { "fps_target", new OverlayRow { Label = UiLanguage.Text("目标帧率"), Value = Number(target, " FPS"), Numeric = true, Raw = target } },
             { "low", Numeric("1% Low", data.Low, " FPS", target) },
             { "ram", Numeric(options.RamLabel, data.Ram, "%", 100) },
-            { "ram_used", Capacity("内存已用", data.RamUsed, data.RamTotal) },
-            { "ram_total", Capacity("内存总量", data.RamTotal) },
-            { "ram_capacity", Capacity("内存容量", data.RamUsed, data.RamTotal, data.RamUsed.HasValue && data.RamTotal.HasValue
+            { "ram_used", Capacity(UiLanguage.Text("内存已用"), data.RamUsed, data.RamTotal) },
+            { "ram_total", Capacity(UiLanguage.Text("内存总量"), data.RamTotal) },
+            { "ram_capacity", Capacity(UiLanguage.Text("内存容量"), data.RamUsed, data.RamTotal, data.RamUsed.HasValue && data.RamTotal.HasValue
                 ? Memory(data.RamUsed) + " / " + Memory(data.RamTotal) : "—") },
             { "gpu", Numeric("GPU", data.Gpu, "%", 100) },
-            { "vram", Capacity("显存", data.Dedicated) },
-            { "shared_vram", Capacity("共享显存", data.Shared) },
-            { "game", Plain("游戏", string.IsNullOrEmpty(options.ProcessName) ? "—" : options.ProcessName) }
+            { "vram", Capacity(UiLanguage.Text("显存"), data.Dedicated) },
+            { "shared_vram", Capacity(UiLanguage.Text("共享显存"), data.Shared) },
+            { "game", Plain(UiLanguage.Text("游戏"), string.IsNullOrEmpty(options.ProcessName) ? "—" : options.ProcessName) }
         };
         foreach (string key in MacMetrics) values.Add(key, new OverlayRow { Label = key, Value = "—", Numeric = true });
         if (items != null) {
@@ -185,10 +185,10 @@ internal sealed class DisplayTemplate
         if (options.Fps) yield return Item(options.FpsPercent ? "fps_percent" : "fps_number", options.FpsLabel);
         if (options.LowFps) yield return Item("low", "1% Low");
         if (options.Ram) yield return Item("ram", options.RamLabel);
-        if (options.RamCapacity) yield return Item("ram_capacity", "内存容量");
+        if (options.RamCapacity) yield return Item("ram_capacity", UiLanguage.Text("内存容量"));
         if (options.Gpu) yield return Item("gpu", "GPU");
-        if (options.DedicatedGpuMemory) yield return Item("vram", "显存");
-        if (options.SharedGpuMemory) yield return Item("shared_vram", "共享显存");
+        if (options.DedicatedGpuMemory) yield return Item("vram", UiLanguage.Text("显存"));
+        if (options.SharedGpuMemory) yield return Item("shared_vram", UiLanguage.Text("共享显存"));
     }
 
     internal static string AutomaticText(DisplayProfile options)

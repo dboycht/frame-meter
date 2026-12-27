@@ -16,7 +16,7 @@ internal sealed class PreviewSurface : Control
     {
         DoubleBuffered = true;
         BackColor = Color.FromArgb(33, 41, 52);
-        AccessibleName = "浮窗实时预览";
+        AccessibleName = UiLanguage.Text("浮窗实时预览");
         TabStop = false;
         ResizeRedraw = true;
     }
@@ -44,7 +44,7 @@ internal sealed class PreviewSurface : Control
                     graphics.FillRectangle(dots, x, y, 1, 1);
         }
         if (options == null || rows == null || rows.Count == 0) {
-            TextRenderer.DrawText(graphics, "当前无显示项", Font, ClientRectangle, Color.FromArgb(191, 204, 217),
+            TextRenderer.DrawText(graphics, UiLanguage.Text("当前无显示项"), Font, ClientRectangle, Color.FromArgb(191, 204, 217),
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             return;
         }
@@ -102,9 +102,9 @@ internal sealed class SettingsShell : Form
             Dock = DockStyle.Right, Width = 270, Padding = new Padding(14, 20, 14, 17),
             BackColor = Color.FromArgb(244, 247, 251)
         };
-        var previewTitle = new Label { Text = "实时预览", Dock = DockStyle.Top, Height = 27, ForeColor = Ink };
+        var previewTitle = new Label { Text = UiLanguage.Text("实时预览"), Dock = DockStyle.Top, Height = 27, ForeColor = Ink };
         var previewHelp = new Label {
-            Text = "在桌面上拖动浮窗可调整位置。", Dock = DockStyle.Bottom, Height = 37,
+            Text = UiLanguage.Text("在桌面上拖动浮窗可调整位置。"), Dock = DockStyle.Bottom, Height = 37,
             ForeColor = Muted, TextAlign = ContentAlignment.MiddleLeft
         };
         previewPane.Controls.Add(Preview);
@@ -190,7 +190,7 @@ internal sealed class SettingsShell : Form
     internal void About(Icon icon)
     {
         aboutPage = pages.Count;
-        var table = Page("关于");
+        var table = Page(UiLanguage.Text("关于"));
         var mark = new PictureBox { Image = icon.ToBitmap(), Height = 50, SizeMode = PictureBoxSizeMode.Zoom };
         Disposed += (sender, args) => mark.Image.Dispose();
         Row(table, "", mark);
@@ -198,8 +198,8 @@ internal sealed class SettingsShell : Form
         var info = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
         string version = info == null ? assembly.GetName().Version.ToString(3) : info.InformationalVersion;
         Row(table, "", new Label { Text = "Frame Meter Lite  " + version, Font = titleFont, AutoSize = true });
-        Row(table, "", new Label { Text = "Windows x64 游戏帧率与系统性能浮窗", ForeColor = Muted, AutoSize = true });
-        Row(table, "作者", new Label { Text = "Mizuki（@dboycht）", AutoSize = true });
+        Row(table, "", new Label { Text = UiLanguage.Text("Windows x64 游戏帧率与系统性能浮窗"), ForeColor = Muted, AutoSize = true });
+        Row(table, UiLanguage.Text("作者"), new Label { Text = "Mizuki（@dboycht）", AutoSize = true });
         const string repository = "https://github.com/dboycht/frame-meter";
         var source = new LinkLabel { Text = repository, AutoSize = true, LinkColor = Accent, TabStop = true };
         source.LinkClicked += (sender, args) => {
@@ -207,12 +207,12 @@ internal sealed class SettingsShell : Form
                 using (var browser = System.Diagnostics.Process.Start(
                     new System.Diagnostics.ProcessStartInfo(repository) { UseShellExecute = true })) { }
             } catch (System.ComponentModel.Win32Exception) {
-                MessageBox.Show(this, "无法打开浏览器。仓库地址：\n" + repository, "Frame Meter Lite",
+                MessageBox.Show(this, UiLanguage.Text("无法打开浏览器。仓库地址：") + "\n" + repository, "Frame Meter Lite",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         };
-        Row(table, "项目仓库", source);
-        Row(table, "", new Label { Text = "帧率采集由 Intel PresentMon 提供。", ForeColor = Muted, AutoSize = true });
+        Row(table, UiLanguage.Text("项目仓库"), source);
+        Row(table, "", new Label { Text = UiLanguage.Text("帧率采集由 Intel PresentMon 提供。"), ForeColor = Muted, AutoSize = true });
     }
 
     internal void ShowAbout() { SelectPage(aboutPage); }

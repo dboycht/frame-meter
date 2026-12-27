@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ServiceManagement
 
 final class FrameMeterApp: NSObject, NSApplicationDelegate {
     private let store = PreferencesStore.local
@@ -27,6 +28,7 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         preferences = smoke ? Preferences() : store.load()
+        UiLanguage.apply(preferences.language)
         configureMetrics()
         requestedPosition = preferences.position
         buildPanel()
@@ -56,7 +58,7 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
     private func buildPanel() {
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.title = "Frame Meter Lite 浮窗"
+        panel.title = UiLanguage.text("Frame Meter Lite 浮窗")
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
@@ -81,12 +83,12 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
         }
         item.button?.toolTip = "Frame Meter Lite"
         let menu = NSMenu()
-        menu.addItem(menuItem("显示浮窗", #selector(toggleOverlay), key: ""))
+        menu.addItem(menuItem(UiLanguage.text("显示浮窗"), #selector(toggleOverlay), key: ""))
         menu.items[0].state = visible ? .on : .off
-        menu.addItem(menuItem("设置…", #selector(openSettings), key: ","))
-        menu.addItem(menuItem("关于 Frame Meter Lite", #selector(showAbout), key: ""))
+        menu.addItem(menuItem(UiLanguage.text("设置…"), #selector(openSettings), key: ","))
+        menu.addItem(menuItem(UiLanguage.text("关于 Frame Meter Lite"), #selector(showAbout), key: ""))
         menu.addItem(.separator())
-        menu.addItem(menuItem("退出", #selector(quit), key: "q"))
+        menu.addItem(menuItem(UiLanguage.text("退出"), #selector(quit), key: "q"))
         item.menu = menu
         statusItem = item
     }
@@ -183,7 +185,8 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
         let previousHistory = history
         if let panel, panel.isVisible { discardPosition = position(of: panel) }
         else { discardPosition = requestedPosition ?? lastPosition ?? previous.position }
-        let controller = SettingsWindow(preferences)
+        let login = SMAppService.mainApp
+        let controller = SettingsWindow(preferences, loginStatus: login.status)
         controller.onResetPosition = { [weak self, weak controller] in
             guard let self, let screen = controller?.window?.screen ?? NSScreen.main else { return }
             self.requestedPosition = OverlayPlacement.upperRight(in: screen.visibleFrame, size: self.dashboard.desiredSize)
@@ -205,12 +208,28 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
                 self.render()
             }
         }
-        controller.onSave = { [weak self] draft in
+        controller.onSave = { [weak self] draft, loginChange in
             guard let self else { return }
             var value = draft
             if let panel = self.panel, panel.isVisible { value.position = self.position(of: panel) }
-            try self.store.save(value)
+            if let loginChange {
+                if loginChange { try login.register() } else { try login.unregister() }
+            }
+            do {
+                try self.store.save(value)
+            } catch {
+                if let loginChange {
+                    if loginChange { try login.unregister() } else { try login.register() }
+                }
+                throw error
+            }
             self.preferences = value
+            UiLanguage.apply(value.language)
+            self.statusItem?.menu?.items[0].title = UiLanguage.text("显示浮窗")
+            self.statusItem?.menu?.items[1].title = UiLanguage.text("设置…")
+            self.statusItem?.menu?.items[2].title = UiLanguage.text("关于 Frame Meter Lite")
+            self.statusItem?.menu?.items[4].title = UiLanguage.text("退出")
+            self.panel?.title = UiLanguage.text("Frame Meter Lite 浮窗")
         }
         controller.onClose = { [weak self] saved in
             guard let self else { return }
@@ -249,10 +268,14 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
         let alert = NSAlert()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         alert.messageText = ["Frame Meter Lite", version].filter { !$0.isEmpty }.joined(separator: " ")
-        alert.informativeText = "原生 macOS 性能浮窗\n作者  Mizuki（@dboycht）\n项目仓库  \(Self.repositoryURL.absoluteString)"
+        alert.informativeText = [
+            UiLanguage.text("原生 macOS 性能浮窗"),
+            UiLanguage.text("作者") + "  Mizuki（@dboycht）",
+            UiLanguage.text("项目仓库") + "  " + Self.repositoryURL.absoluteString
+        ].joined(separator: "\n")
         alert.icon = NSApp.applicationIconImage
-        alert.addButton(withTitle: "关闭")
-        alert.addButton(withTitle: "打开 GitHub 仓库")
+        alert.addButton(withTitle: UiLanguage.text("关闭"))
+        alert.addButton(withTitle: UiLanguage.text("打开 GitHub 仓库"))
         return alert
     }
 
@@ -285,6 +308,7 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
         let initial = telemetry.sample(optional: true, network: true, health: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(300)) {
             let sample = self.telemetry.sample(optional: true, network: true, health: true)
+            UiLanguage.apply("en")
             let nativeSettings = SettingsWindow(Preferences())
             let size = nativeSettings.window?.contentView?.frame.size.width ?? 0
             let metrics = Template.rows(Preferences(), sample: sample)
@@ -293,6 +317,7 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
             nativeSettings.preview.show(health, rows: Template.rows(health, sample: sample))
             let about = self.aboutAlert()
             let valid = initial.memoryTotal != nil && sample.cpu != nil && size > 0 &&
+                nativeSettings.window?.title == "Frame Meter Lite Settings" && nativeSettings.hasFontPreviews &&
                 about.informativeText.contains("Mizuki") && about.buttons.count == 2 &&
                 self.panel?.ignoresMouseEvents == true && self.statusItem?.menu?.items.count == 5 && metrics.count == 3 &&
                 self.renderSmokeStyles(metrics, initial: initial, second: sample)

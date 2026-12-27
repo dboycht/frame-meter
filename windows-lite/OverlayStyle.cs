@@ -24,7 +24,7 @@ internal static class OverlayStyle
             Color.FromArgb(options.Background));
         var mode = Enum.IsDefined(typeof(OverlayMode), options.DisplayMode) ? options.DisplayMode : OverlayMode.Text;
         var entries = new List<OverlayRow>(rows);
-        if (editing) entries.Insert(0, new OverlayRow { Label = "", Value = "拖动浮窗" });
+        if (editing) entries.Insert(0, new OverlayRow { Label = "", Value = UiLanguage.Text("拖动浮窗") });
         if (entries.Count == 0) return null;
 
         FontStyle face;

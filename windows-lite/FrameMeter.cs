@@ -42,7 +42,7 @@ sealed class FrameCapture : IDisposable
     int delay = 1000;
     bool present, outputClosed, stopping, disposed;
     internal int Revision { get; private set; }
-    public string Status { get; private set; } = "请填写游戏进程名";
+    public string Status { get; private set; } = UiLanguage.Text("请填写游戏进程名");
 
     internal FrameCapture() : this(CreateClock(), CaptureChild.TargetExists, CaptureChild.Start) { }
 
@@ -86,9 +86,9 @@ sealed class FrameCapture : IDisposable
             Stop();
             nextAttempt = current + 1000;
         }
-        if (stopping) { Status = "正在关闭上一轮采集器"; return; }
-        if (target.Length == 0) { Status = "请填写游戏进程名"; return; }
-        if (!ValidTarget(target)) { Status = "请输入游戏的 .exe 文件名"; return; }
+        if (stopping) { Status = UiLanguage.Text("正在关闭上一轮采集器"); return; }
+        if (target.Length == 0) { Status = UiLanguage.Text("请填写游戏进程名"); return; }
+        if (!ValidTarget(target)) { Status = UiLanguage.Text("请输入游戏的 .exe 文件名"); return; }
 
         if (current >= nextProbe) {
             present = targetExists(target);
@@ -99,7 +99,7 @@ sealed class FrameCapture : IDisposable
             failure = "";
             delay = 1000;
             nextAttempt = current;
-            Status = "目标进程未运行或已退出";
+            Status = UiLanguage.Text("目标进程未运行或已退出");
             return;
         }
 
@@ -109,17 +109,17 @@ sealed class FrameCapture : IDisposable
         lock (streams) { closed = outputClosed; error = childError; frame = lastFrame; }
         if (process != null && (closed || process.HasExited)) {
             bool starting = frame < 0 && current - started < 5000;
-            string message = starting ? "启动失败，采集器提前退出" : "采集器已退出";
+            string message = starting ? UiLanguage.Text("启动失败，采集器提前退出") : UiLanguage.Text("采集器已退出");
             Retry(current, error == null ? message : message + "：" + error);
         }
         if (process == null && current >= nextAttempt) Begin(current);
         if (process == null || stopping) {
-            Status = failure.Length == 0 ? "等待采集器启动" : failure + "，将自动重试";
+            Status = failure.Length == 0 ? UiLanguage.Text("等待采集器启动") : failure + " · " + UiLanguage.Text("将自动重试");
         } else if (frame >= 0 && current - frame <= 1500) {
             delay = 1000;
-            Status = "正在采集帧率";
+            Status = UiLanguage.Text("正在采集帧率");
         } else {
-            Status = current - started < 5000 ? "等待游戏画面" : "采集器运行中，暂未收到新帧";
+            Status = current - started < 5000 ? UiLanguage.Text("等待游戏画面") : UiLanguage.Text("采集器运行中，暂未收到新帧");
         }
     }
 
@@ -137,7 +137,7 @@ sealed class FrameCapture : IDisposable
                 }
             });
         } catch (Exception ex) when (CaptureChild.ProcessError(ex)) {
-            Retry(current, "启动失败：" + ex.Message);
+            Retry(current, UiLanguage.Text("启动失败：") + ex.Message);
         }
     }
 
@@ -290,34 +290,38 @@ sealed class FrameMeter : ApplicationContext
     static void Main(string[] args)
     {
         bool elevationRestart = args.Contains(StartupElevation.RestartArgument, StringComparer.Ordinal);
+        bool loginStart = args.Contains(LoginStartup.Argument, StringComparer.Ordinal);
         bool restarting = elevationRestart || args.Contains(DpiCompatibility.RestartArgument, StringComparer.Ordinal);
         using (var mutex = new System.Threading.Mutex(false, @"Local\FrameMeterLite")) {
             if (!CaptureInstance.TryAcquire(mutex, restarting ? 10000 : 0)) return;
             try {
                 string executable = Assembly.GetExecutingAssembly().Location;
-                if (!restarting && DpiCompatibility.ApplyOnFirstRun(executable) &&
+                if (!restarting && !loginStart && DpiCompatibility.ApplyOnFirstRun(executable) &&
                     DpiCompatibility.TryRestart(executable)) return;
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                if (StartupElevation.ShouldOffer(StartupElevation.IsAdministrator(), elevationRestart) &&
-                    MessageBox.Show("当前以普通权限运行，游戏帧率采集可能受限。是否以管理员身份重新启动？\n\n选「否」可以继续使用。",
-                        "Frame Meter Lite · 游戏帧率采集", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                Options initial = Store.Load(out var warning);
+                UiLanguage.Apply(initial.Language);
+                if (!loginStart && StartupElevation.ShouldOffer(StartupElevation.IsAdministrator(), elevationRestart) &&
+                    MessageBox.Show(UiLanguage.Text("当前以普通权限运行，游戏帧率采集可能受限。是否以管理员身份重新启动？") + "\n\n" +
+                        UiLanguage.Text("选「否」可以继续使用。"), "Frame Meter Lite", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
                         MessageBoxDefaultButton.Button2) == DialogResult.Yes) {
                     if (StartupElevation.TryRestart(executable, out var error)) return;
-                    if (error != null) MessageBox.Show("管理员启动失败，将以普通权限继续运行。\n" + error,
+                    if (error != null) MessageBox.Show(UiLanguage.Text("管理员启动失败，将以普通权限继续运行。") + "\n" + error,
                         "Frame Meter Lite", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
-                Application.Run(new FrameMeter());
+                Application.Run(new FrameMeter(initial, warning));
             } finally {
                 mutex.ReleaseMutex();
             }
         }
     }
 
-    public FrameMeter()
+    FrameMeter(Options initial, string warning)
     {
-        options = Store.Load(out settingsWarning);
+        options = initial;
+        settingsWarning = warning;
         var area = Screen.PrimaryScreen.WorkingArea;
         var position = new Point(options.X, options.Y);
         overlay.Location = Screen.AllScreens.Any(screen => screen.WorkingArea.Contains(position))
@@ -325,9 +329,9 @@ sealed class FrameMeter : ApplicationContext
         ApplyStyle();
         appIcon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location) ?? (Icon)SystemIcons.Application.Clone();
         var menu = new ContextMenuStrip();
-        menu.Items.Add("设置", null, (sender, e) => Settings());
-        menu.Items.Add("关于 Frame Meter Lite", null, (sender, e) => Settings(true));
-        menu.Items.Add("退出", null, (sender, e) => ExitThread());
+        menu.Items.Add(UiLanguage.Text("设置"), null, (sender, e) => Settings());
+        menu.Items.Add(UiLanguage.Text("关于 Frame Meter Lite"), null, (sender, e) => Settings(true));
+        menu.Items.Add(UiLanguage.Text("退出"), null, (sender, e) => ExitThread());
         tray = new NotifyIcon { Icon = appIcon, Text = "Frame Meter Lite", ContextMenuStrip = menu, Visible = true };
         capture.Start(options.ProcessName);
         timer.Tick += (sender, e) => Refresh(true);
@@ -405,20 +409,27 @@ sealed class FrameMeter : ApplicationContext
             return;
         }
         var saved = options;
+        string executable = Assembly.GetExecutingAssembly().Location;
+        string previousStartup = null, startupError = null;
+        try { previousStartup = LoginStartup.Read(); }
+        catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is System.Security.SecurityException) {
+            startupError = error.Message;
+        }
+        bool startupEnabled = LoginStartup.Matches(previousStartup, executable);
         var position = overlay.Location;
         var window = new SettingsShell(appIcon);
         settings = window;
         settingsPreview = window.Preview;
 
-        var textOnly = new CheckBox { Checked = saved.TextOnly, Text = "透明背景", AutoSize = true };
+        var textOnly = new CheckBox { Checked = saved.TextOnly, Text = UiLanguage.Text("透明背景"), AutoSize = true };
         var cpu = new CheckBox { Checked = saved.Cpu, Text = "CPU", AutoSize = true };
-        var ram = new CheckBox { Checked = saved.Ram, Text = "内存", AutoSize = true };
+        var ram = new CheckBox { Checked = saved.Ram, Text = UiLanguage.Text("内存"), AutoSize = true };
         var fps = new CheckBox { Checked = saved.Fps, Text = "FPS", AutoSize = true };
         var lowFps = new CheckBox { Checked = saved.LowFps, Text = "1% Low", AutoSize = true };
-        var gpuLoad = new CheckBox { Checked = saved.Gpu, Text = "GPU 占用", AutoSize = true };
-        var dedicated = new CheckBox { Checked = saved.DedicatedGpuMemory, Text = "专用显存", AutoSize = true };
-        var shared = new CheckBox { Checked = saved.SharedGpuMemory, Text = "共享显存", AutoSize = true };
-        var ramCapacity = new CheckBox { Checked = saved.RamCapacity, Text = "已用 / 总容量", AutoSize = true };
+        var gpuLoad = new CheckBox { Checked = saved.Gpu, Text = UiLanguage.Text("GPU 占用"), AutoSize = true };
+        var dedicated = new CheckBox { Checked = saved.DedicatedGpuMemory, Text = UiLanguage.Text("专用显存"), AutoSize = true };
+        var shared = new CheckBox { Checked = saved.SharedGpuMemory, Text = UiLanguage.Text("共享显存"), AutoSize = true };
+        var ramCapacity = new CheckBox { Checked = saved.RamCapacity, Text = UiLanguage.Text("已用 / 总容量"), AutoSize = true };
         var indicators = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         indicators.Controls.AddRange(new Control[] { cpu, ram, fps, lowFps });
         var gpuIndicators = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
@@ -426,21 +437,21 @@ sealed class FrameMeter : ApplicationContext
         var font = CreateFontPicker(saved.FontName);
         var size = new NumericUpDown { Minimum = 10, Maximum = 48, Value = Math.Min(48, Math.Max(10, saved.FontSize)) };
         int color = saved.Text;
-        var selectColor = new Button { Text = "选择文字颜色", AutoSize = true };
-        var outline = new CheckBox { Checked = saved.TextOutline, Text = "启用描边", AutoSize = true };
+        var selectColor = new Button { Text = UiLanguage.Text("选择文字颜色"), AutoSize = true };
+        var outline = new CheckBox { Checked = saved.TextOutline, Text = UiLanguage.Text("启用描边"), AutoSize = true };
         var outlineSize = new NumericUpDown {
             Minimum = 1, Maximum = 6, Value = Math.Min(6, Math.Max(1, saved.OutlineWidth))
         };
         int outlineColor = saved.OutlineColor;
-        var selectOutline = new Button { Text = "选择描边颜色", AutoSize = true, Enabled = outline.Checked };
+        var selectOutline = new Button { Text = UiLanguage.Text("选择描边颜色"), AutoSize = true, Enabled = outline.Checked };
         outlineSize.Enabled = outline.Checked;
         var names = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         var labels = new[] { saved.CpuLabel, saved.FpsLabel, saved.RamLabel }
             .Select(name => new TextBox { Text = name, Width = 68, MaxLength = 24 }).ToArray();
         foreach (var item in labels) names.Controls.Add(item);
         var process = new ComboBox { Text = saved.ProcessName, MaxLength = 160, DropDownStyle = ComboBoxStyle.DropDown };
-        var reloadProcesses = new Button { Text = "刷新列表", AutoSize = true };
-        var picker = new Button { Text = "拖到窗口", AutoSize = true, AccessibleName = "按住并拖到游戏窗口以识别进程" };
+        var reloadProcesses = new Button { Text = UiLanguage.Text("刷新列表"), AutoSize = true };
+        var picker = new Button { Text = UiLanguage.Text("拖到窗口"), AutoSize = true, AccessibleName = UiLanguage.Text("按住并拖到游戏窗口以识别进程") };
         var processes = new TableLayoutPanel { ColumnCount = 3, AutoSize = true };
         processes.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         processes.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -452,21 +463,21 @@ sealed class FrameMeter : ApplicationContext
         PopulateProcesses(process);
         reloadProcesses.Click += (sender, e) => PopulateProcesses(process);
         var target = new NumericUpDown { Minimum = 1, Maximum = 9999, Value = Math.Min(9999, Math.Max(1, saved.Target)) };
-        var percent = new CheckBox { Checked = saved.FpsPercent, Text = "显示为目标百分比", AutoSize = true };
+        var percent = new CheckBox { Checked = saved.FpsPercent, Text = UiLanguage.Text("显示为目标百分比"), AutoSize = true };
         var status = new Label { AutoEllipsis = true, Dock = DockStyle.Fill };
-        var pickStatus = new Label { AutoSize = true, Text = "可直接输入 .exe，或按住「拖到窗口」拖到游戏上松手。" };
-        var save = new Button { Text = "保存并锁定", AutoSize = true };
-        var cancel = new Button { Text = "取消", AutoSize = true };
+        var pickStatus = new Label { AutoSize = true, Text = UiLanguage.Text("可直接输入 .exe，或按住「拖到窗口」拖到游戏上松手。") };
+        var save = new Button { Text = UiLanguage.Text("保存并锁定"), AutoSize = true };
+        var cancel = new Button { Text = UiLanguage.Text("取消"), AutoSize = true };
         foreach (var button in new[] { selectColor, selectOutline, reloadProcesses, picker, cancel, save })
             SettingsShell.StyleButton(button, button == save);
         window.Footer.Controls.Add(save);
         window.Footer.Controls.Add(cancel);
 
         var mode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-        mode.Items.AddRange(new object[] { "纯文字", "条形面板", "仪表盘" });
+        mode.Items.AddRange(new object[] { UiLanguage.Text("纯文字"), UiLanguage.Text("条形面板"), UiLanguage.Text("仪表盘") });
         mode.SelectedIndex = OverlayStyle.Clamp((int)saved.DisplayMode, 0, mode.Items.Count - 1);
         var alignment = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-        alignment.Items.AddRange(new object[] { "左对齐", "居中", "右对齐" });
+        alignment.Items.AddRange(new object[] { UiLanguage.Text("左对齐"), UiLanguage.Text("居中"), UiLanguage.Text("右对齐") });
         alignment.SelectedIndex = OverlayStyle.Clamp((int)saved.TextAlignment, 0, alignment.Items.Count - 1);
         var width = NumberBox(156, 640, saved.PanelWidth);
         var columns = NumberBox(1, 4, saved.Columns);
@@ -476,8 +487,8 @@ sealed class FrameMeter : ApplicationContext
         var decimals = NumberBox(0, 2, saved.Decimals);
         var interval = NumberBox(150, 3000, saved.RefreshInterval, 50);
         int accentColor = saved.Accent, backgroundColor = saved.Background;
-        var chooseAccent = new Button { Text = "选择强调色", AutoSize = true };
-        var chooseBackground = new Button { Text = "选择底色", AutoSize = true };
+        var chooseAccent = new Button { Text = UiLanguage.Text("选择强调色"), AutoSize = true };
+        var chooseBackground = new Button { Text = UiLanguage.Text("选择底色"), AutoSize = true };
         SettingsShell.StyleButton(chooseAccent, false);
         SettingsShell.StyleButton(chooseBackground, false);
         var templateBox = new TextBox { Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical,
@@ -488,9 +499,9 @@ sealed class FrameMeter : ApplicationContext
         var token = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 206, DropDownWidth = 330 };
         token.Items.AddRange(DisplayTemplate.Placeholders);
         token.SelectedIndex = 0;
-        var insertToken = new Button { Text = "插入占位符", AutoSize = true };
-        var example = new Button { Text = "默认模板", AutoSize = true };
-        var resetTemplate = new Button { Text = "恢复自动", AutoSize = true };
+        var insertToken = new Button { Text = UiLanguage.Text("插入占位符"), AutoSize = true };
+        var example = new Button { Text = UiLanguage.Text("默认模板"), AutoSize = true };
+        var resetTemplate = new Button { Text = UiLanguage.Text("恢复自动"), AutoSize = true };
         var templateActions = new FlowLayoutPanel { AutoSize = true, WrapContents = true };
         foreach (var button in new[] { insertToken, example, resetTemplate }) SettingsShell.StyleButton(button, false);
         templateActions.Controls.AddRange(new Control[] { token, insertToken, example, resetTemplate });
@@ -502,55 +513,66 @@ sealed class FrameMeter : ApplicationContext
             templateBox.Focus();
         };
 
-        var fields = window.Page("浮窗外观");
+        var fields = window.Page(UiLanguage.Text("浮窗外观"));
         Action<string, Control> row = (name, control) => SettingsShell.Row(fields, name, control);
-        if (settingsWarning != null) row("设置文件", new Label {
-            Text = "已用默认设置启动。保存前请检查原设置文件。", AutoSize = true
+        if (settingsWarning != null) row(UiLanguage.Text("设置文件"), new Label {
+            Text = UiLanguage.Text("已用默认设置启动。保存前请检查原设置文件。"), AutoSize = true
         });
-        row("显示样式", mode);
-        row("背景", textOnly);
-        row("字体", font);
-        row("字号", size);
-        row("文字颜色", selectColor);
-        row("文字描边", outline);
-        row("描边粗细", outlineSize);
-        row("描边颜色", selectOutline);
-        row("强调色", chooseAccent);
-        row("面板底色", chooseBackground);
-        row("底色不透明度 %", opacity);
+        row(UiLanguage.Text("显示样式"), mode);
+        row(UiLanguage.Text("背景"), textOnly);
+        row(UiLanguage.Text("字体"), font);
+        row(UiLanguage.Text("字号"), size);
+        row(UiLanguage.Text("文字颜色"), selectColor);
+        row(UiLanguage.Text("文字描边"), outline);
+        row(UiLanguage.Text("描边粗细"), outlineSize);
+        row(UiLanguage.Text("描边颜色"), selectOutline);
+        row(UiLanguage.Text("强调色"), chooseAccent);
+        row(UiLanguage.Text("面板底色"), chooseBackground);
+        row(UiLanguage.Text("底色不透明度 %"), opacity);
 
-        fields = window.Page("显示编辑器");
-        row("", new Label { Text = "每行定义一个显示项。自动模板随「监控指标」更新，编辑后变为自定义。", AutoSize = true });
+        fields = window.Page(UiLanguage.Text("显示编辑器"));
+        row("", new Label { Text = UiLanguage.Text("每行定义一个显示项。自动模板随「监控指标」更新，编辑后变为自定义。"), AutoSize = true });
         row("", templateBox);
         row("", templateActions);
         row("", templateStatus);
-        row("文字对齐", alignment);
-        row("宽度（像素）", width);
-        row("仪表盘列数", columns);
-        row("间距（像素）", spacing);
-        row("内边距（像素）", padding);
+        row(UiLanguage.Text("文字对齐"), alignment);
+        row(UiLanguage.Text("宽度（像素）"), width);
+        row(UiLanguage.Text("仪表盘列数"), columns);
+        row(UiLanguage.Text("间距（像素）"), spacing);
+        row(UiLanguage.Text("内边距（像素）"), padding);
 
-        fields = window.Page("监控指标");
-        row("显示指标", indicators);
-        row("系统内存", ramCapacity);
-        row("显卡与显存", gpuIndicators);
-        row("指标名称", names);
-        row("帧率单位", percent);
+        fields = window.Page(UiLanguage.Text("监控指标"));
+        row(UiLanguage.Text("显示指标"), indicators);
+        row(UiLanguage.Text("系统内存"), ramCapacity);
+        row(UiLanguage.Text("显卡与显存"), gpuIndicators);
+        row(UiLanguage.Text("指标名称"), names);
+        row(UiLanguage.Text("帧率单位"), percent);
         row("目标 FPS", target);
-        row("小数位", decimals);
-        row("刷新间隔（ms）", interval);
+        row(UiLanguage.Text("小数位"), decimals);
+        row(UiLanguage.Text("刷新间隔（ms）"), interval);
 
-        fields = window.Page("游戏采集");
-        row("游戏进程名", processes);
+        fields = window.Page(UiLanguage.Text("游戏采集"));
+        row(UiLanguage.Text("游戏进程名"), processes);
         row("", pickStatus);
-        row("采集状态", status);
-        var itemsPage = window.Page("独立显示项");
+        row(UiLanguage.Text("采集状态"), status);
+        var itemsPage = window.Page(UiLanguage.Text("独立显示项"));
         var itemColumns = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-        itemColumns.Items.AddRange(new object[] { "沿用原有布局", "一列", "两列", "三列", "四列" });
+        itemColumns.Items.AddRange(new object[] { UiLanguage.Text("沿用原有布局"), UiLanguage.Text("一列"), UiLanguage.Text("两列"), UiLanguage.Text("三列"), UiLanguage.Text("四列") });
         itemColumns.SelectedIndex = OverlayStyle.Clamp(saved.ItemColumns ?? 0, 0, 4);
-        SettingsShell.Row(itemsPage, "独立项列数", itemColumns);
+        SettingsShell.Row(itemsPage, UiLanguage.Text("独立项列数"), itemColumns);
         var itemSettings = new ItemSettings(itemsPage, saved);
-        var presetSettings = new PresetSettings(window.Page("显示预设"), saved);
+        var presetSettings = new PresetSettings(window.Page(UiLanguage.Text("显示预设")), saved);
+        var general = window.Page(UiLanguage.Text("常规"));
+        var languages = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        languages.Items.AddRange(new object[] { UiLanguage.Text("跟随系统"), "简体中文", "English" });
+        string[] languageCodes = { "", "zh", "en" };
+        languages.SelectedIndex = Math.Max(0, Array.IndexOf(languageCodes, UiLanguage.CodeOrSystem(saved.Language)));
+        var startup = new CheckBox { Text = UiLanguage.Text("登录后自动启动"), Checked = startupEnabled, Enabled = startupError == null, AutoSize = true };
+        SettingsShell.Row(general, UiLanguage.Text("界面语言"), languages);
+        SettingsShell.Row(general, "", startup);
+        var startupHint = new Label { AutoSize = true };
+        startupHint.Text = startupError ?? UiLanguage.Text("以普通权限启动。游戏帧率采集权限取决于 Windows 帐户。");
+        SettingsShell.Row(general, "", startupHint);
         window.About(appIcon);
         window.Shown += (sender, e) => {
             if (about) window.ShowAbout();
@@ -562,13 +584,14 @@ sealed class FrameMeter : ApplicationContext
         Action preview = () => {
             if (applyingPreset) return;
             options = new Options {
+                Language = languageCodes[languages.SelectedIndex],
                 TextOnly = textOnly.Checked, Cpu = cpu.Checked, Ram = ram.Checked, Fps = fps.Checked,
                 LowFps = lowFps.Checked, Gpu = gpuLoad.Checked, DedicatedGpuMemory = dedicated.Checked,
                 SharedGpuMemory = shared.Checked, RamCapacity = ramCapacity.Checked,
                 FpsPercent = percent.Checked, ProcessName = process.Text.Trim(),
                 FontName = font.SelectedIndex == 0 ? "" : (string)font.SelectedItem,
                 CpuLabel = LabelText(labels[0].Text, "CPU"), FpsLabel = LabelText(labels[1].Text, "FPS"),
-                RamLabel = LabelText(labels[2].Text, "内存"), Target = (int)target.Value,
+                RamLabel = LabelText(labels[2].Text, UiLanguage.Text("内存")), Target = (int)target.Value,
                 FontSize = (int)size.Value, Text = color,
                 TextOutline = outline.Checked, OutlineWidth = (int)outlineSize.Value, OutlineColor = outlineColor,
                 DisplayMode = (OverlayMode)mode.SelectedIndex, TextAlignment = (OverlayTextAlignment)alignment.SelectedIndex,
@@ -591,10 +614,10 @@ sealed class FrameMeter : ApplicationContext
             }
             ApplyStyle();
             string[] unknown = display.UnknownTokens();
-            templateStatus.Text = display.TooManyLines ? "模板最多 12 行。" : unknown.Length > 0
-                ? "本机不可用的占位符 " + string.Join("、", unknown.Take(3))
-                : automaticTemplate ? "当前为自动模板。"
-                : "当前为自定义模板。可用双大括号输入原样花括号，例如 {{FPS}}。";
+            templateStatus.Text = display.TooManyLines ? UiLanguage.Text("模板最多 12 行。") : unknown.Length > 0
+                ? UiLanguage.Text("本机不可用的占位符") + " " + string.Join(", ", unknown.Take(3))
+                : automaticTemplate ? UiLanguage.Text("当前为自动模板。")
+                : UiLanguage.Text("当前为自定义模板。可用双大括号输入原样花括号，例如 {{FPS}}。");
             columns.Enabled = !options.UseItems && options.DisplayMode == OverlayMode.Dashboard;
             itemColumns.Enabled = options.UseItems;
             chooseAccent.Enabled = options.UseItems || options.DisplayMode != OverlayMode.Text;
@@ -667,13 +690,14 @@ sealed class FrameMeter : ApplicationContext
             picker.Cursor = Cursors.Cross;
             Cursor.Current = Cursors.Cross;
             overlay.Hide();
-            pickStatus.Text = "在游戏窗口上松开鼠标。";
+            pickStatus.Text = UiLanguage.Text("在游戏窗口上松开鼠标。");
         };
         picker.MouseUp += (sender, e) => {
             if (!picking || e.Button != MouseButtons.Left) return;
             string target = ProcessAt(Cursor.Position);
             if (target != null) process.Text = target;
-            pickStatus.Text = target == null ? "未选到游戏窗口，请拖到游戏画面再松手。" : "已识别 " + target + "，保存后开始采集。";
+            pickStatus.Text = target == null ? UiLanguage.Text("未选到游戏窗口，请拖到游戏画面再松手。")
+                : UiLanguage.Format("已识别 {0}，保存后开始采集。", target);
             endPicking();
         };
         picker.MouseCaptureChanged += (sender, e) => {
@@ -738,7 +762,7 @@ sealed class FrameMeter : ApplicationContext
         save.Click += (sender, e) => {
             string target = process.Text.Trim();
             if (target.Length > 0 && !FrameCapture.ValidTarget(target)) {
-                MessageBox.Show(window, "请输入任务管理器里显示的 .exe 文件名。", "游戏进程");
+                MessageBox.Show(window, UiLanguage.Text("请输入任务管理器里显示的 .exe 文件名。"), UiLanguage.Text("游戏进程"));
                 return;
             }
             preview();
@@ -748,13 +772,23 @@ sealed class FrameMeter : ApplicationContext
                 return;
             }
             try {
-                Store.Save(options);
+                bool changedStartup = startup.Enabled && startup.Checked != startupEnabled;
+                if (changedStartup) LoginStartup.Write(startup.Checked ? LoginStartup.Command(executable) : null);
+                try { Store.Save(options); }
+                catch {
+                    if (changedStartup) LoginStartup.Write(previousStartup);
+                    throw;
+                }
             } catch (Exception ex) when (ex is InvalidDataException || ex is IOException || ex is UnauthorizedAccessException ||
-                                         ex is InvalidOperationException) {
-                MessageBox.Show(window, ex.Message, "保存失败");
+                                         ex is InvalidOperationException || ex is System.Security.SecurityException) {
+                MessageBox.Show(window, ex.Message, UiLanguage.Text("保存失败"));
                 return;
             }
             settingsWarning = null;
+            UiLanguage.Apply(options.Language);
+            tray.ContextMenuStrip.Items[0].Text = UiLanguage.Text("设置");
+            tray.ContextMenuStrip.Items[1].Text = UiLanguage.Text("关于 Frame Meter Lite");
+            tray.ContextMenuStrip.Items[2].Text = UiLanguage.Text("退出");
             committed = true;
             if (!string.Equals(saved.ProcessName, options.ProcessName, StringComparison.OrdinalIgnoreCase)) {
                 history.Clear();
@@ -797,11 +831,23 @@ sealed class FrameMeter : ApplicationContext
         }
 
         var picker = new ComboBox {
-            AccessibleName = "浮窗字体",
+            AccessibleName = UiLanguage.Text("浮窗字体"),
             DropDownStyle = ComboBoxStyle.DropDownList,
-            MaxDropDownItems = 12
+            MaxDropDownItems = 12, DrawMode = DrawMode.OwnerDrawFixed
         };
-        picker.Items.Add("系统字体");
+        picker.ItemHeight = picker.Font.Height + 6;
+        picker.DrawItem += (sender, e) => {
+            e.DrawBackground();
+            if (e.Index < 0) return;
+            string name = (string)picker.Items[e.Index];
+            using (var face = new Font(e.Index == 0 ? picker.Font.FontFamily.Name : name, picker.Font.Size)) {
+                string sample = e.Index == 0 ? name : name + "  Aa 123";
+                TextRenderer.DrawText(e.Graphics, sample, face, e.Bounds, e.ForeColor,
+                    TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+            e.DrawFocusRectangle();
+        };
+        picker.Items.Add(UiLanguage.Text("系统字体"));
         picker.Items.AddRange(names.ToArray());
         if (string.IsNullOrEmpty(selected)) picker.SelectedIndex = 0;
         else picker.SelectedItem = selected;

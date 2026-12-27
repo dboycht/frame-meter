@@ -5,9 +5,9 @@ enum OverlayMode: String, CaseIterable, Codable {
 
     var title: String {
         switch self {
-        case .text: return "纯文字"
-        case .bars: return "条形面板"
-        case .dashboard: return "仪表盘"
+        case .text: return UiLanguage.text("纯文字")
+        case .bars: return UiLanguage.text("条形面板")
+        case .dashboard: return UiLanguage.text("仪表盘")
         }
     }
 }
@@ -18,15 +18,15 @@ enum Metric: String, CaseIterable, Codable {
     var title: String {
         switch self {
         case .cpu: return "CPU"
-        case .ram: return "内存"
-        case .ramCapacity: return "内存容量"
-        case .battery: return "电池"
-        case .disk: return "启动卷"
-        case .download: return "网络下行"
-        case .upload: return "网络上行"
-        case .thermal: return "系统热状态"
-        case .swap: return "交换空间"
-        case .power: return "电池供电状态"
+        case .ram: return UiLanguage.text("内存")
+        case .ramCapacity: return UiLanguage.text("内存容量")
+        case .battery: return UiLanguage.text("电池")
+        case .disk: return UiLanguage.text("启动卷")
+        case .download: return UiLanguage.text("网络下行")
+        case .upload: return UiLanguage.text("网络上行")
+        case .thermal: return UiLanguage.text("系统热状态")
+        case .swap: return UiLanguage.text("交换空间")
+        case .power: return UiLanguage.text("电池供电状态")
         }
     }
 }
@@ -44,6 +44,7 @@ struct SavedPosition: Codable, Equatable {
 }
 
 struct Preferences: Codable, Equatable {
+    var language: String?
     var mode: OverlayMode = .text
     var metrics: [Metric] = [.cpu, .ram, .ramCapacity]
     var template = ""
@@ -69,6 +70,7 @@ struct Preferences: Codable, Equatable {
 
     func normalized() -> Self {
         var value = self
+        if language != "en" && language != "zh" { value.language = nil }
         value.metrics = Metric.allCases.filter { metrics.contains($0) }
         value.template = Template.limit(template)
         value.fontFamily = String(fontFamily.prefix(100))
@@ -103,7 +105,7 @@ struct PreferencesStore {
         var errorDescription: String? {
             switch self {
             case let .unreadableConfiguration(url):
-                return "现有设置文件无法读取，已保留原文件。请先备份或移走该文件，再保存当前设置。\n\(url.path)"
+                return UiLanguage.text("现有设置文件无法读取，已保留原文件。请先备份或移走该文件，再保存当前设置。") + "\n" + url.path
             }
         }
     }
@@ -216,17 +218,17 @@ struct Template {
         let disk = pair(sample.diskUsed, sample.diskTotal)
         var known = [
             "cpu": DisplayRow(label: "CPU", value: percent(sample.cpu), fraction: sample.cpu, trend: .cpu),
-            "ram": DisplayRow(label: "内存", value: percent(sample.memoryFraction), fraction: sample.memoryFraction, trend: .ram),
-            "ram_used": DisplayRow(label: "内存已用", value: amount(sample.memoryUsed), fraction: sample.memoryFraction, trend: .ram),
-            "ram_total": DisplayRow(label: "内存总量", value: amount(sample.memoryTotal), fraction: nil),
-            "ram_capacity": DisplayRow(label: "内存容量", value: capacity, fraction: sample.memoryFraction, trend: .ram),
-            "battery": DisplayRow(label: "电池", value: percent(sample.battery), fraction: sample.battery, trend: .battery),
-            "disk": DisplayRow(label: "启动卷", value: disk, fraction: sample.diskFraction, trend: .disk),
-            "down": DisplayRow(label: "网络下行", value: rate(sample.download), fraction: nil, trend: .download),
-            "up": DisplayRow(label: "网络上行", value: rate(sample.upload), fraction: nil, trend: .upload),
-            "thermal": DisplayRow(label: "系统热状态", value: thermalLabel(sample.thermal), fraction: nil),
-            "power": DisplayRow(label: "电池供电", value: sample.power?.rawValue ?? "—", fraction: nil),
-            "swap": DisplayRow(label: "交换空间", value: pair(sample.swapUsed, sample.swapTotal),
+            "ram": DisplayRow(label: UiLanguage.text("内存"), value: percent(sample.memoryFraction), fraction: sample.memoryFraction, trend: .ram),
+            "ram_used": DisplayRow(label: UiLanguage.text("内存已用"), value: amount(sample.memoryUsed), fraction: sample.memoryFraction, trend: .ram),
+            "ram_total": DisplayRow(label: UiLanguage.text("内存总量"), value: amount(sample.memoryTotal), fraction: nil),
+            "ram_capacity": DisplayRow(label: UiLanguage.text("内存容量"), value: capacity, fraction: sample.memoryFraction, trend: .ram),
+            "battery": DisplayRow(label: UiLanguage.text("电池"), value: percent(sample.battery), fraction: sample.battery, trend: .battery),
+            "disk": DisplayRow(label: UiLanguage.text("启动卷"), value: disk, fraction: sample.diskFraction, trend: .disk),
+            "down": DisplayRow(label: UiLanguage.text("网络下行"), value: rate(sample.download), fraction: nil, trend: .download),
+            "up": DisplayRow(label: UiLanguage.text("网络上行"), value: rate(sample.upload), fraction: nil, trend: .upload),
+            "thermal": DisplayRow(label: UiLanguage.text("系统热状态"), value: thermalLabel(sample.thermal), fraction: nil),
+            "power": DisplayRow(label: UiLanguage.text("电池供电"), value: sample.power.map { UiLanguage.text($0.rawValue) } ?? "—", fraction: nil),
+            "swap": DisplayRow(label: UiLanguage.text("交换空间"), value: pair(sample.swapUsed, sample.swapTotal),
                                fraction: sample.swapFraction, trend: .swap, raw: gibibytes(sample.swapUsed))
         ]
         known["cpu"]?.raw = sample.cpu.map { $0 * 100 }
@@ -295,10 +297,10 @@ struct Template {
     private static func thermalLabel(_ value: ProcessInfo.ThermalState?) -> String {
         guard let value else { return "—" }
         switch value {
-        case .nominal: return "正常"
-        case .fair: return "升高"
-        case .serious: return "严重"
-        case .critical: return "临界"
+        case .nominal: return UiLanguage.text("正常")
+        case .fair: return UiLanguage.text("升高")
+        case .serious: return UiLanguage.text("严重")
+        case .critical: return UiLanguage.text("临界")
         @unknown default: return "—"
         }
     }

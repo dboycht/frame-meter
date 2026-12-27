@@ -9,9 +9,9 @@ enum PresetExchange {
         case tooLarge, malformed, unsupported
         var errorDescription: String? {
             switch self {
-            case .tooLarge: return "显示预设文件超过 32 KiB。"
-            case .malformed: return "显示预设包含无效字段或超出范围的值。"
-            case .unsupported: return "不支持该显示预设格式或版本。"
+            case .tooLarge: return UiLanguage.text("显示预设文件超过 32 KiB。")
+            case .malformed: return UiLanguage.text("显示预设包含无效字段或超出范围的值。")
+            case .unsupported: return UiLanguage.text("不支持该显示预设格式或版本。")
             }
         }
     }

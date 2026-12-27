@@ -42,6 +42,10 @@ enum NativeTests {
         testNetworkAndHistory()
         testHealth()
         testOverlayPlacement()
+        precondition(!UiLanguage.usesEnglish(nil, system: "zh-Hans"))
+        precondition(UiLanguage.usesEnglish(nil, system: "en-US") && UiLanguage.usesEnglish("en", system: "zh-Hans"))
+        precondition(!UiLanguage.usesEnglish("zh", system: "en-US"))
+        precondition(UiLanguage.parse("设置\tSettings\n坏行\n字体\tFont") == ["设置": "Settings", "字体": "Font"])
 
         let location = URL(fileURLWithPath: ".tmp/macos-lite-tests/check-\(UUID().uuidString)", isDirectory: true)
         let store = PreferencesStore(url: location.appendingPathComponent("settings.json"))
@@ -49,11 +53,12 @@ enum NativeTests {
         precondition(!FileManager.default.fileExists(atPath: location.path))
         preferences.mode = .dashboard
         preferences.position = SavedPosition(x: 125, y: 420)
+        preferences.language = "en"
         preferences.fontSize = 300
         preferences.presets = [UserPreset(name: "Custom", settings: preferences)]
         try store.save(preferences)
         let restored = store.load()
-        precondition(restored == preferences.normalized() && restored.fontSize == 42)
+        precondition(restored == preferences.normalized() && restored.fontSize == 42 && restored.language == "en")
         precondition(restored.presets?.first?.name == "Custom")
         let preset = UserPreset.builtIn[1].apply(to: restored)
         precondition(preset.mode == .bars && preset.showHistory == true)
@@ -183,6 +188,7 @@ enum NativeTests {
         precondition(imported.name == "Mixed" && staged.displayItems == source.displayItems)
         precondition(staged.itemColumns == 4 && UserPreset(name: "Grid", settings: staged).apply(to: saved).itemColumns == 4)
         precondition(staged.position == saved.position && staged.presets == saved.presets)
+        precondition(staged.language == saved.language)
         precondition(staged.refreshMilliseconds == saved.refreshMilliseconds)
         precondition(store.load() == saved)
         try store.save(staged)

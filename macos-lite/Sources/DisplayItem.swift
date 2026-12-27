@@ -5,10 +5,10 @@ enum ItemStyle: String, Codable, CaseIterable {
 
     var title: String {
         switch self {
-        case .text: return "文字"
-        case .bars: return "条形"
-        case .gauge: return "仪表盘"
-        case .trend: return "趋势"
+        case .text: return UiLanguage.text("文字")
+        case .bars: return UiLanguage.text("条形")
+        case .gauge: return UiLanguage.text("仪表盘")
+        case .trend: return UiLanguage.text("趋势")
         }
     }
 }
@@ -18,9 +18,9 @@ enum ThresholdRule: String, Codable, CaseIterable {
 
     var title: String {
         switch self {
-        case .none: return "关闭提醒"
-        case .atLeast: return "达到或超过"
-        case .atMost: return "等于或低于"
+        case .none: return UiLanguage.text("关闭提醒")
+        case .atLeast: return UiLanguage.text("达到或超过")
+        case .atMost: return UiLanguage.text("等于或低于")
         }
     }
 }

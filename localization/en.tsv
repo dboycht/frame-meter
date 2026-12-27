@@ -1,0 +1,266 @@
+常规	General
+界面语言	Language
+跟随系统	System default
+登录后自动启动	Start at sign-in
+以普通权限启动。游戏帧率采集权限取决于 Windows 帐户。	Starts without elevation. Game capture depends on your Windows account permissions.
+系统设置中等待批准	Approval required in System Settings
+打开登录项设置	Open Login Items
+Frame Meter Lite · 游戏帧率采集	Frame Meter Lite · Game capture
+Frame Meter Lite 浮窗	Frame Meter Lite overlay
+Frame Meter Lite 设置	Frame Meter Lite Settings
+Windows x64 游戏帧率与系统性能浮窗	Windows x64 game FPS and system overlay
+GPU 使用率	GPU utilization
+GPU 占用	GPU load
+一列	One column
+两列	Two columns
+三列	Three columns
+四列	Four columns
+上移	Move up
+下移	Move down
+不适用	Not applicable
+不透明度	Opacity
+专用显存	Dedicated VRAM
+严重	Serious
+临界	Critical
+交换空间	Swap
+仪表盘	Dashboard
+仪表盘列数	Dashboard columns
+作者	Author
+使用独立显示项	Use independent items
+例如 CPU {cpu}	For example, CPU {cpu}
+保存失败	Could not save
+保存并锁定	Save and lock
+保存新的显示预设	Save a display preset
+充电中	Charging
+共享显存	Shared VRAM
+关于 Frame Meter Lite	About Frame Meter Lite
+关于	About
+关闭	Close
+关闭提醒	Off
+内存	RAM
+内存占用	RAM usage
+内存容量	RAM capacity
+内存已用	RAM used
+内存总量	Total RAM
+内容宽度	Width
+内边距（像素）	Padding (px)
+删除	Delete
+刷新列表	Refresh
+刷新间隔	Refresh interval
+刷新间隔（ms）	Refresh (ms)
+加入列表	Add to list
+升高	Elevated
+历史长度	History length
+原样保留未识别占位符 	Unknown placeholders kept:
+原生 macOS 性能浮窗	Native macOS performance overlay
+双花括号可输入原样花括号，例 {{cpu}}。	Use double braces for literal braces, for example {{cpu}}.
+取消	Cancel
+可直接输入 .exe，或按住「拖到窗口」拖到游戏上松手。	Enter an .exe or drag the picker onto the game.
+右对齐	Right
+启动卷	Startup volume
+启动卷显示主目录所在卷的已用容量。热状态用系统等级表示。无内置电池时，供电状态显示不适用。	Volume usage covers your home volume. Thermal levels come from macOS. Battery power is unavailable without a built-in battery.
+启动失败，采集器提前退出	Capture exited during startup
+启动失败：	Startup failed:
+启用描边	Enable outline
+图形与提醒使用本行第一个数值占位符。	Charts and thresholds use the first numeric placeholder in the row.
+图表和提醒取第一个已识别的数值占位符。阈值单位为百分比数值、GiB 或 B/s，缺失数据时不触发提醒。	Charts and alerts use the first known numeric placeholder. Enter thresholds as percent, GiB or B/s. Missing readings never trigger alerts.
+在桌面上拖动浮窗可调整位置。	Drag the overlay to reposition it.
+在游戏窗口上松开鼠标。	Release over the game window.
+复制	Duplicate
+外接电源	External power
+外观	Appearance
+字体	Font
+字号	Font size
+存为新预设…	Save as preset…
+实时帧率占目标帧率的比例	Current FPS as a share of target
+实时帧率（仅数字）	Current FPS (number only)
+实时帧率（带 FPS 单位）	Current FPS with units
+实时预览	Live preview
+宽度（像素）	Width (px)
+导入 JSON…	Import JSON…
+导出当前…	Export current…
+将当前显示存为预设	Save current as preset
+小数位	Decimal places
+居中	Center
+左对齐	Left
+已从草稿移除，取消可恢复。	Removed from the draft. Cancel to restore.
+已加入草稿，点保存后写入。	Added to the draft. Select Save to keep it.
+已导出当前显示草稿。	Current draft exported.
+已用 / 总容量	Used / total
+已用专用显存	Dedicated VRAM used
+已用共享显存	Shared VRAM used
+已用内存	Used memory
+已用系统内存 / 总量	Used / total system RAM
+已用系统内存	System RAM used
+已用默认设置启动。保存前请检查原设置文件。	Opened with defaults. Check the original settings file before saving.
+帧率单位	FPS units
+帧率采集由 Intel PresentMon 提供。	FPS capture is provided by Intel PresentMon.
+应用	Apply
+应用到预览	Apply to preview
+底板	Background
+底色	Background
+底色不透明度 %	Background opacity %
+强调色	Accent
+当前为自动模板。	Using the automatic template.
+当前为自定义模板。可用双大括号输入原样花括号，例如 {{FPS}}。	Using a custom template. Use double braces for literal braces, for example {{FPS}}.
+当前以普通权限运行，游戏帧率采集可能受限。是否以管理员身份重新启动？	Running without elevation may limit game capture. Restart as administrator?
+选「否」可以继续使用。	Select No to continue.
+当前无显示项	No display items
+当前采集的游戏进程名	Current game process
+性能浮窗	Performance overlay
+恢复自动	Restore automatic
+恢复默认色	Reset colors
+打开 GitHub 仓库	Open GitHub repository
+拖到窗口	Pick window
+拖动浮窗	Drag overlay
+指标名称	Metric names
+指标间距	Spacing
+按住并拖到游戏窗口以识别进程	Drag onto a game window to identify its process
+按独立显示项绘制	Use independent items
+描边粗细	Outline width
+描边颜色	Outline color
+提醒阈值	Alert threshold
+提醒颜色	Alert color
+插入	Insert
+插入占位符	Insert placeholder
+文字	Text
+文字对齐	Text alignment
+文字描边	Text outline
+文字颜色	Text color
+文本模板	Text template
+新预设名称	New preset name
+无法写入该文件。	Could not write the file.
+无法读取该文件。	Could not read the file.
+显卡与显存	GPU and VRAM
+显存	VRAM
+显示为目标百分比	Show percent of target
+显示微型趋势线	Show sparklines
+显示指标	Metrics
+显示样式	Display style
+显示模板	Display template
+显示浮窗	Show overlay
+显示编辑器	Display editor
+显示项模板	Item template
+显示项颜色	Item color
+显示预设	Display presets
+显示颜色	Display color
+最多保存 30 个自定义预设。	Up to 30 custom presets.
+最慢 1% 帧换算的帧率	FPS based on the slowest 1% of frames
+未选到游戏窗口，请拖到游戏画面再松手。	No game found. Release the picker over the game window.
+本机不可用的占位符 	Unavailable placeholders:
+条形	Bar
+条形面板	Bars
+模板最多 10 行、900 个字符	Template limit: 10 lines and 900 characters
+模板最多 12 行。	Templates can contain up to 12 lines.
+正在关闭上一轮采集器	Stopping the previous capture
+正在采集帧率	Capturing FPS
+正常	Normal
+每行一个显示项。留空时按「监控指标」显示。	One item per line. Leave blank to use selected metrics.
+每行定义一个显示项。自动模板随「监控指标」更新，编辑后变为自定义。	One item per line. The automatic template follows selected metrics until edited.
+沿用原有布局	Keep existing layout
+浮窗外观	Overlay appearance
+浮窗字体	Overlay font
+浮窗实时预览	Live overlay preview
+添加	Add
+游戏	Game
+游戏进程	Game process
+游戏进程名	Game executable
+游戏采集	Game capture
+物理内存	Physical RAM
+物理内存总量	Total physical RAM
+独立显示项	Independent items
+独立项列数	Item columns
+电池	Battery
+电池供电	Battery power
+电池供电状态	Power source
+监控指标	Monitored metrics
+目标帧率	Target FPS
+目标进程未运行或已退出	Target process is not running
+示例	Example
+移到屏幕右上角	Move to upper right
+移除	Remove
+移除自定义预设	Remove custom preset
+等于或低于	At or below
+等于或低于阈值	At or below threshold
+等待游戏画面	Waiting for game frames
+等待采集器启动	Waiting for capture to start
+系统 CPU 使用率	System CPU utilization
+系统内存	System RAM
+系统内存使用率	System RAM utilization
+系统字体	System font
+系统热状态	Thermal state
+纯文字	Text only
+网络上行	Upload
+网络下行	Download
+背景	Background
+自定义提醒色	Custom alert color
+自定义颜色	Custom color
+设定的目标帧率	Configured target FPS
+设置	Settings
+设置…	Settings…
+设置打开时可拖动桌面浮窗。保存或取消后恢复鼠标穿透。	Drag the overlay while editing. Saving or cancelling restores click-through.
+设置文件	Settings file
+请先把模板缩短至 10 行、900 个字符以内。	Shorten the template to 10 lines and 900 characters.
+请填写不重名的预设名称。	Enter a unique preset name.
+请填写游戏进程名	Enter the game executable name.
+请输入不重名的名称，最多 30 个字符。	Enter a unique name of up to 30 characters.
+请输入任务管理器里显示的 .exe 文件名。	Enter the .exe name shown in Task Manager.
+请输入游戏的 .exe 文件名	Enter the game's .exe name.
+请选择自定义预设。	Select a custom preset.
+请选择要移除的自定义预设。	Select a custom preset to remove.
+趋势	Trend
+达到或超过	At or above
+达到或超过阈值	At or above threshold
+退出	Quit
+选中预设并应用，可在保存前继续修改。	Apply a preset, then adjust it before saving.
+选择底色	Choose background
+选择强调色	Choose accent
+选择描边颜色	Choose outline color
+选择文字颜色	Choose text color
+选择显示项	Select display item
+选择预设	Select preset
+透明底板	Transparent background
+透明背景	Transparent background
+采集器已退出	Capture exited
+采集器运行中，暂未收到新帧	Capture running, no new frames
+采集状态	Capture status
+间距（像素）	Spacing (px)
+阈值	Threshold
+阈值提醒	Threshold alert
+面板底色	Panel color
+项目仓库	Repository
+预览最多取 10 行、900 个字符。	Preview is limited to 10 lines and 900 characters.
+预设先应用到草稿，保存后才写入。	Presets are applied to the draft until saved.
+预设名称	Preset name
+默认模板	Default template
+精简	Compact
+选择的语言将在保存后生效。	The selected language takes effect after saving.
+无法修改登录项。	Could not update the login item.
+恢复自动模板	Restore automatic template
+模板	Template
+项目	Items
+指标	Metrics
+预设	Presets
+历史点数	History points
+现有设置文件无法读取。请先备份或移走该文件，再保存当前设置。	Could not read the existing settings. Back up or move the file before saving.
+现有设置文件无法读取，已保留原文件。请先备份或移走该文件，再保存当前设置。	The existing settings could not be read and have been kept. Back up or move the file before saving.
+无法打开浏览器。仓库地址：	Could not open the browser. Repository:
+显示预设文件超过 32 KiB。	The display preset exceeds 32 KiB.
+显示预设包含无效字段或超出范围的值。	The display preset contains an invalid field or value.
+不支持该显示预设格式或版本。	This display preset format or version is unsupported.
+预设 JSON 无效。	Invalid preset JSON.
+显示预设字段无效或超过大小、行数及字段范围。	The preset contains invalid fields or exceeds a size, line or value limit.
+Windows 未启动管理员实例。	Windows did not launch the elevated instance.
+管理员启动失败，将以普通权限继续运行。	Could not restart as administrator. Continuing without elevation.
+登录项路径超过 Windows 的长度限制。	The login item path exceeds the Windows length limit.
+不可用指标：	Unavailable metrics:
+本机不可用的占位符	Unavailable placeholders:
+原样保留未识别占位符	Unknown placeholders kept:
+显示色 #	Display #
+提醒色 #	Alert #
+将自动重试	Retrying automatically
+已识别 {0}，保存后开始采集。	Detected {0}. Save to start capture.
+已预览「{0}」，保存后应用。	Previewing “{0}”. Save to apply.
+正在预览「{0}」。	Previewing “{0}”.
+已加入「{0}」，点保存后写入。	Added “{0}”. Save to keep it.
+已从草稿移除「{0}」。取消可恢复。	Removed “{0}” from the draft. Cancel to restore.

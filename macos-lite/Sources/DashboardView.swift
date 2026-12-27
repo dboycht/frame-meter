@@ -34,7 +34,7 @@ private struct DashboardLayout {
     init(preferences: Preferences, rows: [DisplayRow], editing: Bool) {
         self.preferences = preferences
         let independent = preferences.useDisplayItems == true
-        let displayRows = editing && !independent ? [DisplayRow(label: "", value: "拖动浮窗", fraction: nil)] + rows : rows
+        let displayRows = editing && !independent ? [DisplayRow(label: "", value: UiLanguage.text("拖动浮窗"), fraction: nil)] + rows : rows
         self.rows = displayRows
         let pointSize = CGFloat(preferences.fontSize)
         let face = NSFontManager.shared.font(withFamily: preferences.fontFamily, traits: [], weight: 5, size: pointSize)
@@ -98,7 +98,7 @@ private struct DashboardLayout {
             rounded(NSRect(origin: .zero, size: size), radius: 14, color: base.withAlphaComponent(alpha))
         }
         if headerHeight > 0 {
-            ("拖动浮窗" as NSString).draw(in: NSRect(x: padding, y: padding, width: size.width - padding * 2, height: textHeight),
+            (UiLanguage.text("拖动浮窗") as NSString).draw(in: NSRect(x: padding, y: padding, width: size.width - padding * 2, height: textHeight),
                 withAttributes: [.font: font, .foregroundColor: NSColor(hex: preferences.textColor)])
         }
 
@@ -212,7 +212,7 @@ final class DashboardView: NSView {
         self.preview = preview
         super.init(frame: .zero)
         setAccessibilityElement(true)
-        setAccessibilityLabel(preview ? "浮窗实时预览" : "性能浮窗")
+        setAccessibilityLabel(preview ? UiLanguage.text("浮窗实时预览") : UiLanguage.text("性能浮窗"))
     }
 
     required init?(coder: NSCoder) { nil }

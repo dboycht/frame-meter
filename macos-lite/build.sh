@@ -15,11 +15,12 @@ bundle="$output_dir/Frame Meter Lite.app"
 archive="$output_dir/frame-meter-$version-macos-lite-$architecture.zip"
 mkdir -p .tmp/macos-lite-build/swift-cache "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 xcrun swiftc -swift-version 5 -target "$architecture-apple-macos13.0" -Osize -warnings-as-errors \
-    -module-cache-path .tmp/macos-lite-build/swift-cache -framework AppKit -framework IOKit \
+    -module-cache-path .tmp/macos-lite-build/swift-cache -framework AppKit -framework IOKit -framework ServiceManagement \
     -o .tmp/macos-lite-build/FrameMeterLite macos-lite/Sources/*.swift
 cp .tmp/macos-lite-build/FrameMeterLite "$bundle/Contents/MacOS/"
 cp macos-lite/Info.plist "$bundle/Contents/"
 cp macos-lite/FrameMeter.icns "$bundle/Contents/Resources/"
+cp localization/en.tsv "$bundle/Contents/Resources/"
 /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $version" "$bundle/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $version" "$bundle/Contents/Info.plist"
 codesign --force --sign - "$bundle"

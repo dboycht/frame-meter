@@ -1,7 +1,7 @@
 import AppKit
 
 final class DisplayItemEditor: NSObject, NSTextFieldDelegate {
-    private let enabled = NSButton(checkboxWithTitle: "使用独立显示项", target: nil, action: nil)
+    private let enabled = NSButton(checkboxWithTitle: UiLanguage.text("使用独立显示项"), target: nil, action: nil)
     private let selection = NSPopUpButton()
     private let template = NSTextField()
     private let token = NSPopUpButton()
@@ -10,8 +10,8 @@ final class DisplayItemEditor: NSObject, NSTextFieldDelegate {
     private let threshold = NSTextField()
     private let tint = NSColorWell()
     private let alertTint = NSColorWell()
-    private let overrideTint = NSButton(checkboxWithTitle: "自定义颜色", target: nil, action: nil)
-    private let overrideAlert = NSButton(checkboxWithTitle: "自定义提醒色", target: nil, action: nil)
+    private let overrideTint = NSButton(checkboxWithTitle: UiLanguage.text("自定义颜色"), target: nil, action: nil)
+    private let overrideAlert = NSButton(checkboxWithTitle: UiLanguage.text("自定义提醒色"), target: nil, action: nil)
     private let fields = NSStackView()
     private var actions: [NSButton] = []
     private var items: [DisplayItem] = []
@@ -21,21 +21,21 @@ final class DisplayItemEditor: NSObject, NSTextFieldDelegate {
     var displayItems: [DisplayItem] { items }
 
     func attach(to stack: NSStackView) {
-        template.placeholderString = "例如 CPU {cpu}"
+        template.placeholderString = UiLanguage.text("例如 CPU {cpu}")
         template.delegate = self
-        template.setAccessibilityLabel("显示项模板")
+        template.setAccessibilityLabel(UiLanguage.text("显示项模板"))
         threshold.placeholderString = "0"
         threshold.delegate = self
-        threshold.setAccessibilityLabel("提醒阈值")
-        selection.setAccessibilityLabel("选择显示项")
-        tint.setAccessibilityLabel("显示项颜色")
-        alertTint.setAccessibilityLabel("提醒颜色")
+        threshold.setAccessibilityLabel(UiLanguage.text("提醒阈值"))
+        selection.setAccessibilityLabel(UiLanguage.text("选择显示项"))
+        tint.setAccessibilityLabel(UiLanguage.text("显示项颜色"))
+        alertTint.setAccessibilityLabel(UiLanguage.text("提醒颜色"))
         token.addItems(withTitles: Template.tokens.map { "{\($0)}" })
         style.addItems(withTitles: ItemStyle.allCases.map(\.title))
         rule.addItems(withTitles: ThresholdRule.allCases.map(\.title))
-        actions = [button("添加", #selector(add)), button("复制", #selector(copyItem)),
-                   button("删除", #selector(remove)), button("上移", #selector(moveUp)),
-                   button("下移", #selector(moveDown))]
+        actions = [button(UiLanguage.text("添加"), #selector(add)), button(UiLanguage.text("复制"), #selector(copyItem)),
+                   button(UiLanguage.text("删除"), #selector(remove)), button(UiLanguage.text("上移"), #selector(moveUp)),
+                   button(UiLanguage.text("下移"), #selector(moveDown))]
         [enabled, template, style, rule, threshold, tint, alertTint, overrideTint, overrideAlert].forEach {
             $0.target = self
             $0.action = #selector(change)
@@ -54,12 +54,12 @@ final class DisplayItemEditor: NSObject, NSTextFieldDelegate {
         fields.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         fields.addArrangedSubview(template)
         template.widthAnchor.constraint(equalTo: fields.widthAnchor).isActive = true
-        fields.addArrangedSubview(NSStackView(views: [token, button("插入", #selector(insert)), style]))
+        fields.addArrangedSubview(NSStackView(views: [token, button(UiLanguage.text("插入"), #selector(insert)), style]))
         fields.addArrangedSubview(NSStackView(views: [overrideTint, tint]))
         fields.addArrangedSubview(NSStackView(views: [rule, threshold]))
         threshold.widthAnchor.constraint(equalToConstant: 85).isActive = true
         fields.addArrangedSubview(NSStackView(views: [overrideAlert, alertTint]))
-        let hint = NSTextField(wrappingLabelWithString: "图表和提醒取第一个已识别的数值占位符。阈值单位为百分比数值、GiB 或 B/s，缺失数据时不触发提醒。")
+        let hint = NSTextField(wrappingLabelWithString: UiLanguage.text("图表和提醒取第一个已识别的数值占位符。阈值单位为百分比数值、GiB 或 B/s，缺失数据时不触发提醒。"))
         hint.textColor = .secondaryLabelColor
         fields.addArrangedSubview(hint)
         hint.widthAnchor.constraint(lessThanOrEqualTo: fields.widthAnchor).isActive = true

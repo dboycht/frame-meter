@@ -47,7 +47,7 @@ internal sealed class SettingsStore
 
     InvalidDataException Unreadable(Exception cause = null)
     {
-        return new InvalidDataException("现有设置文件无法读取。请先备份或移走该文件，再保存当前设置。\n" + path, cause);
+        return new InvalidDataException(UiLanguage.Text("现有设置文件无法读取。请先备份或移走该文件，再保存当前设置。") + "\n" + path, cause);
     }
 
     internal void Save(Options options)

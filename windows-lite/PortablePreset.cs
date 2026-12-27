@@ -40,10 +40,10 @@ internal static class PortablePreset
                 MaxDepth = 8, MaxStringContentLength = MaxBytes, MaxArrayLength = MaxBytes,
                 MaxBytesPerRead = 4096, MaxNameTableCharCount = 4096
             })) document.Load(reader);
-        } catch (XmlException error) { throw new InvalidDataException("预设 JSON 无效。", error); }
+        } catch (XmlException error) { throw new InvalidDataException(UiLanguage.Text("预设 JSON 无效。"), error); }
         var root = Fields(document.DocumentElement, "schema version name display");
         if (String(root, "schema") != Schema || ReadInt(root, "version", 1, int.MaxValue) != 1)
-            throw new InvalidDataException("不支持该显示预设格式或版本。");
+            throw new InvalidDataException(UiLanguage.Text("不支持该显示预设格式或版本。"));
         name = String(root, "name");
         ValidateName(name);
         var fields = Fields(Get(root, "display"), "mode metrics template fontFamily textColor accentColor backgroundColor " +
@@ -225,5 +225,5 @@ internal static class PortablePreset
         return unchecked((int)0xFF000000) | int.Parse(value.Substring(1), NumberStyles.HexNumber, Invariant);
     }
     static string Hex(int color) { return "#" + (color & 0xFFFFFF).ToString("X6", Invariant); }
-    static InvalidDataException Invalid() { return new InvalidDataException("显示预设字段无效或超过大小、行数及字段范围。"); }
+    static InvalidDataException Invalid() { return new InvalidDataException(UiLanguage.Text("显示预设字段无效或超过大小、行数及字段范围。")); }
 }
