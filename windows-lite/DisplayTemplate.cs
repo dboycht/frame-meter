@@ -60,7 +60,7 @@ internal sealed class DisplayTemplate
         new Placeholder("game", "当前采集的游戏进程名")
     };
     static readonly string[] MacMetrics = { "battery", "disk", "down", "up" };
-    internal const string Example = "FPS {fps} · 1% Low {low}\nGPU {gpu} · CPU {cpu}\n显存 {vram} · 内存 {ram}";
+    internal const string DefaultText = "CPU: {cpu} GPU: {gpu}\r\nFPS: {fps_number} 1% Low: {low}\r\nRAM: {ram} DRAM: {vram}";
 
     readonly Options options;
     readonly string[] lines;

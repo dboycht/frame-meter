@@ -13,11 +13,16 @@ internal sealed class SettingsStore
     internal Options Load(out string warning)
     {
         warning = null;
-        try { return ReadExisting() ?? new Options(); }
+        try { return ReadExisting() ?? InitialOptions(); }
         catch (Exception error) when (error is InvalidDataException || error is IOException || error is UnauthorizedAccessException) {
             warning = error.Message;
-            return new Options();
+            return InitialOptions();
         }
+    }
+
+    static Options InitialOptions()
+    {
+        return new Options { DisplayText = DisplayTemplate.DefaultText, Gpu = true, LowFps = true, DedicatedGpuMemory = true };
     }
 
     Options ReadExisting()

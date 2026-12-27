@@ -102,7 +102,7 @@ internal sealed class ItemSettings
         Restore(saved);
     }
 
-    internal bool Enabled { get { return enabled.Checked; } }
+    internal bool Enabled { get { return enabled.Checked; } set { enabled.Checked = value; } }
     internal List<DisplayItem> Snapshot() { return DisplayProfile.CopyItems(items); }
     DisplayItem Current { get { return list.SelectedIndex >= 0 && list.SelectedIndex < items.Count ? items[list.SelectedIndex] : null; } }
 

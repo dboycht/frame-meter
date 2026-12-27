@@ -489,7 +489,7 @@ sealed class FrameMeter : ApplicationContext
         token.Items.AddRange(DisplayTemplate.Placeholders);
         token.SelectedIndex = 0;
         var insertToken = new Button { Text = "插入占位符", AutoSize = true };
-        var example = new Button { Text = "示例", AutoSize = true };
+        var example = new Button { Text = "默认模板", AutoSize = true };
         var resetTemplate = new Button { Text = "恢复自动", AutoSize = true };
         var templateActions = new FlowLayoutPanel { AutoSize = true, WrapContents = true };
         foreach (var button in new[] { insertToken, example, resetTemplate }) SettingsShell.StyleButton(button, false);
@@ -501,7 +501,6 @@ sealed class FrameMeter : ApplicationContext
             templateBox.SelectedText = selected;
             templateBox.Focus();
         };
-        example.Click += (sender, e) => templateBox.Text = DisplayTemplate.Example;
 
         var fields = window.Page("浮窗外观");
         Action<string, Control> row = (name, control) => SettingsShell.Row(fields, name, control);
@@ -603,6 +602,15 @@ sealed class FrameMeter : ApplicationContext
             Refresh();
         };
         resetTemplate.Click += (sender, e) => { automaticTemplate = true; preview(); };
+        example.Click += (sender, e) => {
+            applyingPreset = true;
+            try {
+                automaticTemplate = false;
+                itemSettings.Enabled = false;
+                templateBox.Text = DisplayTemplate.DefaultText;
+            } finally { applyingPreset = false; }
+            preview();
+        };
         itemSettings.Changed += preview;
         presetSettings.Capture = () => {
             preview();

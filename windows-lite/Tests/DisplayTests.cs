@@ -129,7 +129,18 @@ static class DisplayTests
         string path = Path.Combine(directory, "settings.xml");
         var store = new SettingsStore(path);
         try {
-            Check(store.Load(out var warning).Cpu && warning == null && !Directory.Exists(directory), "Missing settings use defaults without writing");
+            var initial = store.Load(out var warning);
+            Check(initial.Cpu && warning == null && !Directory.Exists(directory), "Missing settings use defaults without writing");
+            Check(initial.DisplayText == "CPU: {cpu} GPU: {gpu}\r\nFPS: {fps_number} 1% Low: {low}\r\nRAM: {ram} DRAM: {vram}",
+                "First-run settings load the exact three-line template");
+            Check(new DisplayTemplate(initial).Render(new LiveMetrics { Cpu = 10, Gpu = 20, Fps = 90, Low = 30, Ram = 52, Dedicated = 4UL << 30 })
+                .Select(row => row.Text).SequenceEqual(new[] { "CPU: 10% GPU: 20%", "FPS: 90 1% Low: 30 FPS", "RAM: 52% DRAM: 4.00 GiB" }),
+                "Default template renders all six live readings across three rows");
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(path, "<Options><CpuLabel>Legacy</CpuLabel></Options>");
+            var legacy = store.Load(out warning);
+            Check(warning == null && legacy.DisplayText == "" && legacy.CpuLabel == "Legacy",
+                "Existing options with an automatic template retain the previous behavior");
             var settings = new Options { FontSize = 24, X = 40, UseItems = true, ItemColumns = 4 };
             var fallback = new DisplayTemplate(settings).Render(new LiveMetrics { Cpu = 45 });
             Check(fallback.Any(row => row.Text == "CPU: 45%") && !settings.Snapshot().UseItems,
