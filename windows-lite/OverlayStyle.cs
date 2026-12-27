@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 internal static class OverlayStyle
 {
@@ -29,12 +31,14 @@ internal static class OverlayStyle
 
         FontStyle face;
         using (var family = ResolveFont(options.FontName, out face))
+        using (var layout = new TextLayout(family, face, em))
         using (var edge = stroke > 0 ? new Pen(Color.FromArgb(options.OutlineColor), stroke * 2) { LineJoin = LineJoin.Round } : null) {
-            var paths = entries.Select(row => CreateText(row.Text, family, face, em)).ToArray();
+            var paths = new TextShape[entries.Count];
             try {
+                for (int i = 0; i < entries.Count; i++) paths[i] = layout.Create(entries[i]);
                 float columnWidth = Math.Max(Clamp(options.PanelWidth, 156, 640) * scale, em * 7);
-                float maxText = paths.Max(path => path.GetBounds().Width);
-                float maxTextHeight = paths.Max(path => path.GetBounds().Height);
+                float maxText = paths.Max(path => path.Bounds.Width);
+                float maxTextHeight = paths.Max(path => path.Bounds.Height);
                 float lineHeight = Math.Max(maxTextHeight, em * 1.16f);
                 if (options.HasIndependentItems)
                     return RenderItems(options, entries, paths, edge, scale, padding, gap, stroke, columnWidth,
@@ -79,12 +83,12 @@ internal static class OverlayStyle
                     throw;
                 }
             } finally {
-                foreach (var path in paths) path.Dispose();
+                foreach (var path in paths) path?.Path.Dispose();
             }
         }
     }
 
-    static Bitmap RenderItems(Options options, IList<OverlayRow> rows, GraphicsPath[] paths, Pen edge,
+    static Bitmap RenderItems(Options options, IList<OverlayRow> rows, TextShape[] paths, Pen edge,
         float scale, float padding, float gap, float stroke, float available, float maxText, float lineHeight,
         float em, Color ink, Color accent, Color panel, bool editing)
     {
@@ -204,11 +208,11 @@ internal static class OverlayStyle
         }
     }
 
-    static void DrawText(Graphics target, GraphicsPath path, Color ink, Pen outline, OverlayTextAlignment alignment,
+    static void DrawText(Graphics target, TextShape text, Color ink, Pen outline, OverlayTextAlignment alignment,
         float x, float y, float width, float height)
     {
-        if (path.PointCount == 0) return;
-        var bounds = path.GetBounds();
+        if (text.Path.PointCount == 0) return;
+        var bounds = text.Bounds;
         float shrink = bounds.Width > width ? width / bounds.Width : 1;
         float textWidth = bounds.Width * shrink;
         float offset = alignment == OverlayTextAlignment.Right ? width - textWidth :
@@ -217,17 +221,133 @@ internal static class OverlayStyle
         target.TranslateTransform(x + offset, y + Math.Max(0, (height - bounds.Height * shrink) / 2));
         target.ScaleTransform(shrink, shrink);
         target.TranslateTransform(-bounds.Left, -bounds.Top);
-        if (outline != null) target.DrawPath(outline, path);
-        using (var brush = new SolidBrush(ink)) target.FillPath(brush, path);
+        if (outline != null) target.DrawPath(outline, text.Path);
+        using (var brush = new SolidBrush(ink)) target.FillPath(brush, text.Path);
         target.Restore(state);
     }
 
-    static GraphicsPath CreateText(string text, FontFamily family, FontStyle face, float em)
+    sealed class TextShape
     {
-        var path = new GraphicsPath();
-        if (!string.IsNullOrWhiteSpace(text))
-            path.AddString(text, family, (int)face, em, PointF.Empty, StringFormat.GenericDefault);
-        return path;
+        internal readonly GraphicsPath Path;
+        internal readonly RectangleF Bounds;
+        internal TextShape(GraphicsPath path, RectangleF bounds) { Path = path; Bounds = bounds; }
+    }
+
+    sealed class TextLayout : IDisposable
+    {
+        readonly FontFamily family;
+        readonly Font font;
+        readonly Bitmap surface = new Bitmap(1, 1);
+        readonly Graphics graphics;
+        readonly StringFormat format = StringFormat.GenericTypographic;
+        readonly Regex number;
+        readonly float[] centers = new float[10];
+        readonly float digitWidth;
+
+        internal TextLayout(FontFamily family, FontStyle face, float em)
+        {
+            this.family = family;
+            font = new Font(family, em, face, GraphicsUnit.Pixel);
+            graphics = Graphics.FromImage(surface);
+            graphics.PageUnit = GraphicsUnit.Pixel;
+            graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+            format.FormatFlags |= StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces;
+            string separator = Regex.Escape(CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator);
+            number = new Regex(@"([0-9]+)(?:(" + separator + @")([0-9]+))?");
+            for (int i = 0; i < centers.Length; i++) {
+                string digit = ((char)('0' + i)).ToString();
+                using (var path = new GraphicsPath()) {
+                    Add(path, digit, 0, format);
+                    var bounds = path.GetBounds();
+                    centers[i] = bounds.Left + bounds.Width / 2;
+                    digitWidth = Math.Max(digitWidth, Math.Max(bounds.Width, Measure(digit)));
+                }
+            }
+        }
+
+        internal TextShape Create(OverlayRow row)
+        {
+            string text = row.Text;
+            var path = new GraphicsPath();
+            try {
+                if (row.Fields == null) {
+                    using (var regular = StringFormat.GenericDefault) Add(path, text, 0, regular);
+                    return new TextShape(path, path.GetBounds());
+                }
+
+                // Use the advance width for alignment, including empty digit cells at either edge.
+                float x = 0;
+                int prefix = text.Length - row.Value.Length;
+                int end = 0;
+                foreach (NumericField field in row.Fields) {
+                    int start = prefix + field.Start;
+                    x = Literal(path, text.Substring(end, start - end), x);
+                    x = FixedNumber(path, text.Substring(start, field.Length), field.Digits, x);
+                    end = start + field.Length;
+                }
+                x = Literal(path, text.Substring(end), x);
+                var ink = path.GetBounds();
+                return new TextShape(path, new RectangleF(0, ink.Top, x, ink.Height));
+            } catch {
+                path.Dispose();
+                throw;
+            }
+        }
+
+        float FixedNumber(GraphicsPath path, string text, int minimum, float x)
+        {
+            if (text == "—") {
+                float advance = Measure(text);
+                float width = Math.Max(advance, minimum * digitWidth);
+                Add(path, text, x + width - advance, format);
+                return x + width;
+            }
+            int end = 0;
+            foreach (Match match in number.Matches(text)) {
+                x = Literal(path, text.Substring(end, match.Index - end), x);
+                string integer = match.Groups[1].Value;
+                int cells = Math.Max(minimum, integer.Length);
+                Digits(path, integer, x + (cells - integer.Length) * digitWidth);
+                x += cells * digitWidth;
+                if (match.Groups[2].Success) {
+                    x = Literal(path, match.Groups[2].Value, x);
+                    x = Digits(path, match.Groups[3].Value, x);
+                }
+                end = match.Index + match.Length;
+            }
+            return Literal(path, text.Substring(end), x);
+        }
+
+        float Digits(GraphicsPath path, string digits, float x)
+        {
+            foreach (char digit in digits) {
+                Add(path, digit.ToString(), x + digitWidth / 2 - centers[digit - '0'], format);
+                x += digitWidth;
+            }
+            return x;
+        }
+
+        float Literal(GraphicsPath path, string text, float x)
+        {
+            Add(path, text, x, format);
+            return x + Measure(text);
+        }
+
+        float Measure(string text) { return graphics.MeasureString(text, font, PointF.Empty, format).Width; }
+
+        void Add(GraphicsPath path, string text, float x, StringFormat style)
+        {
+            if (!string.IsNullOrWhiteSpace(text))
+                path.AddString(text, family, (int)font.Style, font.Size, new PointF(x, 0), style);
+        }
+
+        public void Dispose()
+        {
+            format.Dispose();
+            graphics.Dispose();
+            surface.Dispose();
+            font.Dispose();
+        }
     }
 
     internal static void FillRound(Graphics graphics, RectangleF bounds, float radius, Color color)

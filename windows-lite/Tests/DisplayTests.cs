@@ -78,6 +78,7 @@ static class DisplayTests
         CheckWindowCapture();
         CheckTargetMetric();
         CheckTargetTitle();
+        CheckNumericWidths();
         CheckSettingsRecovery();
         CheckGeneralSettings();
         CheckEmbeddedRuntime();
@@ -144,6 +145,29 @@ static class DisplayTests
         sample.CaptureWindowTitle = "Updated window title";
         Check(new DisplayTemplate(options).Render(sample).Single().Text == "Updated window title",
             "Independent items display the current window title");
+    }
+
+    static void CheckNumericWidths()
+    {
+        var options = new Options { DisplayText = "FPS: {fps_number} CPU: {cpu} Low: {low:4} {gpu:0} {{fps:3}}" };
+        var template = new DisplayTemplate(options);
+        Check(template.Uses("fps_number") && template.Uses("cpu") && template.Uses("low") && template.Uses("gpu") &&
+            template.UnknownTokens().Length == 0, "Digit-width suffixes preserve metric dependencies");
+        foreach (double fps in new[] { 7d, 54d, 108d, 1234d }) {
+            var row = template.Render(new LiveMetrics { Fps = fps, Cpu = 8, Low = 26, Gpu = 4 }).Single();
+            Check(row.Fields.Select(field => field.Digits).SequenceEqual(new[] { 3, 2, 4 }) &&
+                row.Fields.Select(field => row.Value.Substring(field.Start, field.Length))
+                    .SequenceEqual(new[] { fps.ToString("F0"), "8%", "26 FPS" }) && row.Text.EndsWith("4% {fps:3}"),
+                "Minimum width leaves full readings and literal text intact");
+        }
+        var automatic = new DisplayTemplate(new Options()).Render(new LiveMetrics()).ToArray();
+        Check(automatic.Select(row => row.Fields.Single().Digits).SequenceEqual(new[] { 2, 3, 2 }),
+            "Automatic metrics reserve digit width even before samples arrive");
+        options.UseItems = true;
+        options.Items.Add(new DisplayItem { Template = "{fps_number:4}", ThresholdRule = ThresholdRule.AtLeast, Threshold = 8 });
+        var item = new DisplayTemplate(options).Render(new LiveMetrics { Fps = 8 }).Single();
+        Check(item.Alert && item.Fields.Single().Digits == 4 && item.Text.EndsWith("8"),
+            "Independent item widths preserve thresholds and the unpadded numeric value");
     }
 
     static void CheckWindowCapture()

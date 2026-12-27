@@ -187,7 +187,7 @@ struct Template {
     static let windowsNumeric = ["fps", "fps_number", "fps_percent", "fps_target", "low", "gpu", "vram", "shared_vram"]
     private static let statusTokens: Set<String> = ["game", "target", "thermal", "power"]
     static let example = "CPU {cpu} · 内存 {ram}\n已用 {ram_used} ／ {ram_total}"
-    private static let pattern = try! NSRegularExpression(pattern: #"\{\{|\}\}|\{([a-zA-Z][a-zA-Z0-9_]*)\}"#)
+    private static let pattern = try! NSRegularExpression(pattern: #"\{\{|\}\}|\{([a-zA-Z][a-zA-Z0-9_]*)(?::[0-8])?\}"#)
 
     static func limit(_ input: String) -> String {
         String(input.prefix(maxCharacters))

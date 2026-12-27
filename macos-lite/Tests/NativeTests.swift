@@ -32,7 +32,7 @@ enum NativeTests {
         var preferences = Preferences()
         let automatic = Template.rows(preferences, sample: sample)
         precondition(automatic.map(\.value) == ["44%", "50%", "4.00 GiB / 8.00 GiB"])
-        preferences.template = "CPU {CPU} · {{ram}}\r\n{ram_used} ＋ {unsupported}\n{battery}"
+        preferences.template = "CPU {CPU:2} · {{ram}}\r\n{ram_used} ＋ {unsupported}\n{battery}"
         let custom = Template.rows(preferences, sample: sample)
         precondition(custom.map(\.value) == ["CPU 44% · {ram}", "4.00 GiB ＋ {unsupported}", "—"])
         precondition(custom.map(\.fraction) == [0.44, 0.5, nil])

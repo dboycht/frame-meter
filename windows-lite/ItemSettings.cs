@@ -62,6 +62,7 @@ internal sealed class ItemSettings
         SettingsShell.Row(fields, "", Group(add, duplicate, remove, previous, next));
         SettingsShell.Row(fields, UiLanguage.Text("文本模板"), template);
         SettingsShell.Row(fields, "", Group(tokens, insert));
+        SettingsShell.Row(fields, "", new Label { Text = UiLanguage.Text(DisplayTemplate.WidthHint), AutoSize = true, MaximumSize = new Size(385, 0) });
         SettingsShell.Row(fields, UiLanguage.Text("显示样式"), appearance);
         SettingsShell.Row(fields, "", Group(color, alertColor, useDefault));
         SettingsShell.Row(fields, UiLanguage.Text("阈值提醒"), rule);

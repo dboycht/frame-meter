@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 
 public enum OverlayMode { Text, Bars, Dashboard }
@@ -19,9 +20,16 @@ internal sealed class OverlayRow
     internal int? ItemColor;
     internal bool Alert;
     internal MetricHistory History;
+    internal List<NumericField> Fields;
 
     internal string Text { get { return (Alert ? "▲ " : "") + (Label.Length == 0 ? Value : Label + ": " + Value); } }
     internal string Fingerprint { get { return Text + "\t" + Proportion + "\t" + Alert + "\t" + History?.Revision; } }
+}
+
+internal struct NumericField
+{
+    internal readonly int Start, Length, Digits;
+    internal NumericField(int start, int length, int digits) { Start = start; Length = length; Digits = digits; }
 }
 
 internal sealed class LiveMetrics
@@ -37,12 +45,14 @@ internal sealed class DisplayTemplate
 {
     internal const int MaxTemplateLength = 1200;
     internal const int MaxRows = 12;
-    static readonly Regex Tokens = new Regex(@"\{\{|\}\}|\{([a-zA-Z][a-zA-Z0-9_]*)\}", RegexOptions.Compiled);
+    static readonly Regex Tokens = new Regex(@"\{\{|\}\}|\{([a-zA-Z][a-zA-Z0-9_]*)(?::([0-8]))?\}", RegexOptions.Compiled);
+    internal const string WidthHint = "数字占位符可用 {fps_number:3} 设置整数位宽，支持 0–8，0 为自然宽度。";
+    static int DefaultDigits(string key) { return key.StartsWith("fps", StringComparison.OrdinalIgnoreCase) ? 3 : 2; }
     internal sealed class Placeholder
     {
         internal readonly string Key;
         readonly string description;
-        internal string Token { get { return "{" + Key + "}"; } }
+        internal string Token { get { return "{" + Key + (Key == "game" || Key == "target" || Key == "targetTitle" ? "" : ":" + DefaultDigits(Key)) + "}"; } }
         internal Placeholder(string key, string description) { Key = key; this.description = description; }
         public override string ToString() { return Token + "  " + description; }
     }
@@ -140,24 +150,21 @@ internal sealed class DisplayTemplate
             foreach (DisplayItem item in items) {
                 OverlayRow keyMetric = null;
                 string key = null;
-                string value = Tokens.Replace(item.Template, match => {
-                    if (!match.Groups[1].Success) return match.Value.Substring(0, 1);
-                    OverlayRow reading;
-                    string token = match.Groups[1].Value;
-                    if (!values.TryGetValue(token, out reading)) return match.Value;
+                OverlayRow row = Expand(item.Template, values, (token, reading) => {
                     if (keyMetric == null && reading.Numeric) { keyMetric = reading; key = token; }
-                    return reading.Value;
                 });
                 MetricHistory series = null;
                 if (history != null && key != null && item.Appearance == ItemAppearance.Trend) {
                     if (!history.TryGetValue(key, out series)) history[key] = series = new MetricHistory();
                     if (sampleHistory && sampledKeys.Add(key)) series.Add(keyMetric.Raw);
                 }
-                bool alert = item.IsAlert(keyMetric?.Raw);
-                result.Add(new OverlayRow { Label = "", Value = value, Appearance = item.Appearance,
-                    Graphable = keyMetric?.Graphable ?? false, Proportion = keyMetric?.Proportion,
-                    ItemColor = alert ? item.AlertColor ?? Color.FromArgb(255, 117, 98).ToArgb() : item.Color,
-                    Alert = alert, History = series });
+                row.Alert = item.IsAlert(keyMetric?.Raw);
+                row.Appearance = item.Appearance;
+                row.Graphable = keyMetric?.Graphable ?? false;
+                row.Proportion = keyMetric?.Proportion;
+                row.ItemColor = row.Alert ? item.AlertColor ?? Color.FromArgb(255, 117, 98).ToArgb() : item.Color;
+                row.History = series;
+                result.Add(row);
             }
             AddTarget(result, values["target"]);
             return result;
@@ -165,24 +172,51 @@ internal sealed class DisplayTemplate
         if (!string.IsNullOrWhiteSpace(options.DisplayText)) {
             foreach (string line in lines) {
                 OverlayRow meter = null;
-                string value = Tokens.Replace(line, match => {
-                    if (!match.Groups[1].Success) return match.Value.Substring(0, 1);
-                    OverlayRow reading;
-                    if (!values.TryGetValue(match.Groups[1].Value, out reading)) return match.Value;
+                OverlayRow row = Expand(line, values, (_, reading) => {
                     if (meter == null && reading.Graphable) meter = reading;
-                    return reading.Value;
                 });
-                result.Add(new OverlayRow { Label = "", Value = value,
-                    Graphable = meter != null, Proportion = meter == null ? null : meter.Proportion });
+                row.Graphable = meter != null;
+                row.Proportion = meter?.Proportion;
+                result.Add(row);
             }
             AddTarget(result, values["target"]);
             return result;
         }
 
-        foreach (var item in AutomaticItems(options)) result.Add(values[item.Key]);
+        foreach (var item in AutomaticItems(options)) {
+            OverlayRow row = values[item.Key];
+            if (row.Numeric) row.Fields = new List<NumericField> { new NumericField(0, row.Value.Length, DefaultDigits(item.Key)) };
+            result.Add(row);
+        }
         foreach (string key in options.ForeignMetrics ?? new string[0])
             result.Add(Plain(key, "—"));
         return result;
+    }
+
+    static OverlayRow Expand(string template, Dictionary<string, OverlayRow> values, Action<string, OverlayRow> observe)
+    {
+        var row = new OverlayRow { Label = "" };
+        var text = new StringBuilder();
+        int end = 0;
+        foreach (Match token in Tokens.Matches(template)) {
+            text.Append(template, end, token.Index - end);
+            end = token.Index + token.Length;
+            string key = token.Groups[1].Value;
+            var width = token.Groups[2];
+            if (key.Length == 0) text.Append(token.Value[0]);
+            else if (values.TryGetValue(key, out var reading) && (!width.Success || reading.Numeric)) {
+                observe(key, reading);
+                int digits = width.Success ? width.Value[0] - '0' : DefaultDigits(key);
+                if (reading.Numeric && digits > 0) {
+                    if (row.Fields == null) row.Fields = new List<NumericField>();
+                    row.Fields.Add(new NumericField(text.Length, reading.Value.Length, digits));
+                }
+                text.Append(reading.Value);
+            } else text.Append(token.Value);
+        }
+        text.Append(template, end, template.Length - end);
+        row.Value = text.ToString();
+        return row;
     }
 
     static KeyValuePair<string, string> Item(string key, string label)

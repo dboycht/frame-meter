@@ -668,6 +668,7 @@ sealed class FrameMeter : ApplicationContext
         row("", new Label { Text = UiLanguage.Text("每行定义一个显示项。自动模板随「监控指标」更新，编辑后变为自定义。"), AutoSize = true });
         row("", templateBox);
         row("", templateActions);
+        row("", new Label { Text = UiLanguage.Text(DisplayTemplate.WidthHint), AutoSize = true, MaximumSize = new Size(385, 0) });
         row("", templateStatus);
         row(UiLanguage.Text("文字对齐"), alignment);
         row(UiLanguage.Text("宽度（像素）"), width);
