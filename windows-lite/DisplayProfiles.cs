@@ -39,7 +39,7 @@ public sealed class DisplayItem
 public class DisplayProfile
 {
     public bool TextOnly = true, Cpu = true, Ram = true, Fps = true, FpsPercent;
-    public bool LowFps, Gpu, DedicatedGpuMemory, SharedGpuMemory, RamCapacity;
+    public bool LowFps, Gpu, DedicatedGpuMemory, SharedGpuMemory, RamCapacity, ShowCaptureTarget;
     public string FontName = "Segoe UI";
     public string CpuLabel = "CPU", RamLabel = "内存", FpsLabel = "FPS";
     public int FontSize = 18, Text = Color.White.ToArgb();
@@ -78,6 +78,7 @@ public class DisplayProfile
         target.Cpu = Cpu; target.Ram = Ram; target.Fps = Fps; target.FpsPercent = FpsPercent;
         target.LowFps = LowFps; target.Gpu = Gpu; target.DedicatedGpuMemory = DedicatedGpuMemory;
         target.SharedGpuMemory = SharedGpuMemory; target.RamCapacity = RamCapacity;
+        target.ShowCaptureTarget = ShowCaptureTarget;
         target.FontName = FontName;
         target.CpuLabel = CpuLabel; target.RamLabel = RamLabel; target.FpsLabel = FpsLabel;
         target.FontSize = FontSize; target.Text = Text;

@@ -76,9 +76,30 @@ static class DisplayTests
         CheckAutomaticTemplateAndElevation();
         CheckCaptureLifecycle();
         CheckWindowCapture();
+        CheckTargetMetric();
         CheckSettingsRecovery();
         CheckGeneralSettings();
         Console.WriteLine(checks + " cross-platform Windows Lite display checks passed.");
+    }
+
+    static void CheckTargetMetric()
+    {
+        var options = new Options { ShowCaptureTarget = true, DisplayText = "FPS: {fps_number}", ProcessName = "old.exe" };
+        var sample = new LiveMetrics { CaptureTarget = "javaw.exe", CapturedApplication = "Minecraft", Fps = 90 };
+        var rows = new DisplayTemplate(options).Render(sample);
+        Check(rows.Last().Text == "Target: javaw.exe" && rows.Count == 2, "Target adds the live executable to an existing template");
+        Check(new DisplayTemplate(options).Render(new LiveMetrics()).Last().Text == "Target: —",
+            "Target has no name before a source is selected");
+        options.DisplayText = "Target: {target} · {game}";
+        Check(new DisplayTemplate(options).Render(sample).Single().Text == "Target: javaw.exe · Minecraft",
+            "Explicit Target token uses the executable and is not repeated");
+        options.UseItems = true;
+        options.Items.Add(new DisplayItem { Template = "{target} {fps_number}", ThresholdRule = ThresholdRule.AtLeast, Threshold = 90 });
+        Check(new DisplayTemplate(options).Render(sample).Single().Alert, "Target is not used as a numeric threshold");
+        string portable = Encoding.UTF8.GetString(PortablePreset.Encode(options, "Target"));
+        Check(!portable.Contains("old.exe") && !portable.Contains("javaw.exe") &&
+            PortablePreset.Decode(Encoding.UTF8.GetBytes(portable), options, out _, out _).ShowCaptureTarget,
+            "Portable presets retain the Target toggle without including local process names");
     }
 
     static void CheckWindowCapture()

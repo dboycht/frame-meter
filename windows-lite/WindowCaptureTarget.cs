@@ -111,6 +111,16 @@ internal sealed class WindowProcessMap
         return text.Length > 0 ? text.ToString() : "PID " + window.Pid;
     }
 
+    internal static string ExecutableName(uint pid)
+    {
+        if (pid == 0 || pid == OwnPid) return null;
+        try {
+            using (var process = Process.GetProcessById((int)pid)) return process.ProcessName + ".exe";
+        } catch (ArgumentException) { return null; }
+          catch (InvalidOperationException) { return null; }
+          catch (System.ComponentModel.Win32Exception) { return null; }
+    }
+
     internal HashSet<uint> Scope(WindowTarget window)
     {
         if (window.IsEmpty) return null;

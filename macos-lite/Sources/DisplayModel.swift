@@ -185,7 +185,7 @@ struct Template {
     static let tokens = ["cpu", "ram", "ram_used", "ram_total", "ram_capacity", "battery", "disk", "down", "up",
                          "thermal", "swap", "power"]
     static let windowsNumeric = ["fps", "fps_number", "fps_percent", "fps_target", "low", "gpu", "vram", "shared_vram"]
-    private static let statusTokens: Set<String> = ["game", "thermal", "power"]
+    private static let statusTokens: Set<String> = ["game", "target", "thermal", "power"]
     static let example = "CPU {cpu} · 内存 {ram}\n已用 {ram_used} ／ {ram_total}"
     private static let pattern = try! NSRegularExpression(pattern: #"\{\{|\}\}|\{([a-zA-Z][a-zA-Z0-9_]*)\}"#)
 
@@ -240,7 +240,7 @@ struct Template {
         known["disk"]?.raw = gibibytes(sample.diskUsed)
         known["down"]?.raw = sample.download
         known["up"]?.raw = sample.upload
-        for key in windowsNumeric + ["game"] { known[key] = DisplayRow(label: key, value: "—", fraction: nil) }
+        for key in windowsNumeric + ["game", "target"] { known[key] = DisplayRow(label: key, value: "—", fraction: nil) }
         if preferences.useDisplayItems == true {
             return (preferences.displayItems ?? []).prefix(DisplayItem.maxItems).map { item in
                 let (text, reference) = expand(item.template, values: known, firstNumeric: true)

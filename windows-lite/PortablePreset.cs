@@ -18,7 +18,7 @@ internal static class PortablePreset
     static readonly string[] Modes = { "text", "bars", "dashboard" };
     static readonly string[] Styles = { "text", "bars", "gauge", "trend" };
     static readonly string[] Rules = { "none", "atLeast", "atMost" };
-    static readonly string[] MetricNames = { "cpu", "ram", "ram_capacity", "fps", "fps_percent", "low", "gpu", "vram", "shared_vram" };
+    static readonly string[] MetricNames = { "cpu", "ram", "ram_capacity", "fps", "fps_percent", "low", "gpu", "vram", "shared_vram", "target" };
     static readonly Regex MetricName = new Regex(@"\A[a-z][a-z0-9_]{0,39}\z");
     static readonly Regex ColorCode = new Regex(@"\A#[0-9a-fA-F]{6}\z");
 
@@ -58,6 +58,7 @@ internal static class PortablePreset
         result.Fps = result.FpsPercent || selected.Contains("fps"); result.LowFps = selected.Contains("low");
         result.Gpu = selected.Contains("gpu"); result.DedicatedGpuMemory = selected.Contains("vram");
         result.SharedGpuMemory = selected.Contains("shared_vram");
+        result.ShowCaptureTarget = selected.Contains("target");
         unavailable = metrics.Except(MetricNames).ToArray();
         result.ForeignMetrics = unavailable;
         result.DisplayText = String(fields, "template");
@@ -107,7 +108,8 @@ internal static class PortablePreset
                 Text(writer, "mode", Modes[(int)profile.DisplayMode]);
                 Start(writer, "metrics", "array");
                 var enabled = new[] { profile.Cpu, profile.Ram, profile.RamCapacity, profile.Fps && !profile.FpsPercent,
-                    profile.Fps && profile.FpsPercent, profile.LowFps, profile.Gpu, profile.DedicatedGpuMemory, profile.SharedGpuMemory };
+                    profile.Fps && profile.FpsPercent, profile.LowFps, profile.Gpu, profile.DedicatedGpuMemory,
+                    profile.SharedGpuMemory, profile.ShowCaptureTarget };
                 foreach (string metric in MetricNames.Where((_, index) => enabled[index])
                     .Concat(profile.ForeignMetrics ?? new string[0]).Distinct()) Text(writer, "item", metric);
                 writer.WriteEndElement();

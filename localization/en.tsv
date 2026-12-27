@@ -107,6 +107,7 @@ GPU 占用	GPU load
 选「否」可以继续使用。	Select No to continue.
 当前无显示项	No display items
 当前采集目标（窗口名或进程名）	Current capture target (window or process name)
+当前捕获的程序名	Current capture executable
 性能浮窗	Performance overlay
 恢复自动	Restore automatic
 恢复默认色	Reset colors

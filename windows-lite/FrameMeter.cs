@@ -52,6 +52,7 @@ sealed class FrameCapture : IDisposable
     bool present, outputClosed, stopping, disposed;
     internal int Revision { get; private set; }
     internal bool IsRunning { get { return process != null && !stopping && !process.HasExited; } }
+    internal string ActiveExecutable { get { return IsRunning ? target : null; } }
     public string Status { get; private set; } = UiLanguage.Text("请填写游戏进程名");
 
     internal FrameCapture() : this(CreateClock(), CaptureChild.TargetExists, CaptureChild.Start) { }
@@ -331,6 +332,7 @@ sealed class FrameMeter : ApplicationContext
     readonly WindowProcessMap windowProcesses = new WindowProcessMap();
     CaptureSelection selection;
     HashSet<uint> activeProcesses;
+    string captureExecutable;
     readonly GpuTelemetry gpu = new GpuTelemetry();
     readonly Timer timer = new Timer { Interval = 350 };
     readonly Dictionary<string, MetricHistory> history = new Dictionary<string, MetricHistory>(StringComparer.OrdinalIgnoreCase);
@@ -428,6 +430,8 @@ sealed class FrameMeter : ApplicationContext
         if (selection.Mode != CaptureMode.Manual && display.Uses("game")) {
             metrics.CapturedApplication = selection.Current.IsEmpty ? "" : WindowProcessMap.Title(selection.Current);
         }
+        if (options.ShowCaptureTarget || display.Uses("target"))
+            metrics.CaptureTarget = selection.Mode == CaptureMode.Manual ? capture.ActiveExecutable : captureExecutable;
         if ((selection.Mode == CaptureMode.Manual || activeProcesses != null) &&
             (options.Fps || readLow || display.Uses("fps", "fps_number", "fps_percent"))) {
             metrics.Fps = capture.Read(readLow, out metrics.Low, activeProcesses);
@@ -460,6 +464,7 @@ sealed class FrameMeter : ApplicationContext
     {
         selection = new CaptureSelection(settings.CaptureMode);
         activeProcesses = null;
+        captureExecutable = null;
         ClearFrameHistory();
         if (selection.Mode == CaptureMode.Manual) capture.Start(settings.ProcessName);
         else capture.StartWindowCapture();
@@ -478,7 +483,9 @@ sealed class FrameMeter : ApplicationContext
         selection.Observe(candidate, capture.HasFrames(candidateProcesses));
         activeProcesses = windowProcesses.Scope(selection.Current);
         capture.Watch(activeProcesses, candidateProcesses);
-        return !previous.Equals(selection.Current);
+        bool changed = !previous.Equals(selection.Current);
+        if (changed) captureExecutable = WindowProcessMap.ExecutableName(selection.Current.Pid);
+        return changed;
     }
 
     string CaptureStatus()
@@ -534,6 +541,7 @@ sealed class FrameMeter : ApplicationContext
         var dedicated = new CheckBox { Checked = saved.DedicatedGpuMemory, Text = UiLanguage.Text("专用显存"), AutoSize = true };
         var shared = new CheckBox { Checked = saved.SharedGpuMemory, Text = UiLanguage.Text("共享显存"), AutoSize = true };
         var ramCapacity = new CheckBox { Checked = saved.RamCapacity, Text = UiLanguage.Text("已用 / 总容量"), AutoSize = true };
+        var showCaptureTarget = new CheckBox { Checked = saved.ShowCaptureTarget, Text = "Target", AutoSize = true };
         var indicators = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         indicators.Controls.AddRange(new Control[] { cpu, ram, fps, lowFps });
         var gpuIndicators = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
@@ -647,6 +655,7 @@ sealed class FrameMeter : ApplicationContext
 
         fields = window.Page(UiLanguage.Text("监控指标"));
         row(UiLanguage.Text("显示指标"), indicators);
+        row(UiLanguage.Text("当前捕获的程序名"), showCaptureTarget);
         row(UiLanguage.Text("系统内存"), ramCapacity);
         row(UiLanguage.Text("显卡与显存"), gpuIndicators);
         row(UiLanguage.Text("指标名称"), names);
@@ -710,7 +719,7 @@ sealed class FrameMeter : ApplicationContext
                 CaptureMode = (CaptureMode)captureMode.SelectedIndex,
                 TextOnly = textOnly.Checked, Cpu = cpu.Checked, Ram = ram.Checked, Fps = fps.Checked,
                 LowFps = lowFps.Checked, Gpu = gpuLoad.Checked, DedicatedGpuMemory = dedicated.Checked,
-                SharedGpuMemory = shared.Checked, RamCapacity = ramCapacity.Checked,
+                SharedGpuMemory = shared.Checked, RamCapacity = ramCapacity.Checked, ShowCaptureTarget = showCaptureTarget.Checked,
                 FpsPercent = percent.Checked, ProcessName = process.Text.Trim(),
                 FontName = font.SelectedIndex == 0 ? "" : (string)font.SelectedItem,
                 CpuLabel = LabelText(labels[0].Text, "CPU"), FpsLabel = LabelText(labels[1].Text, "FPS"),
@@ -772,6 +781,7 @@ sealed class FrameMeter : ApplicationContext
                 lowFps.Checked = profile.LowFps; gpuLoad.Checked = profile.Gpu;
                 dedicated.Checked = profile.DedicatedGpuMemory; shared.Checked = profile.SharedGpuMemory;
                 ramCapacity.Checked = profile.RamCapacity; percent.Checked = profile.FpsPercent;
+                showCaptureTarget.Checked = profile.ShowCaptureTarget;
                 labels[0].Text = profile.CpuLabel ?? "";
                 labels[1].Text = profile.FpsLabel ?? "";
                 labels[2].Text = profile.RamLabel ?? "";
@@ -828,7 +838,7 @@ sealed class FrameMeter : ApplicationContext
             if (picking && !picker.Capture && !window.IsDisposed)
                 window.BeginInvoke((Action)(() => { if (picking && !picker.Capture) endPicking(); }));
         };
-        foreach (var checkbox in new[] { textOnly, cpu, ram, fps, lowFps, gpuLoad, dedicated, shared, ramCapacity, percent })
+        foreach (var checkbox in new[] { textOnly, cpu, ram, fps, lowFps, gpuLoad, dedicated, shared, ramCapacity, percent, showCaptureTarget })
             checkbox.CheckedChanged += (sender, e) => preview();
         foreach (var input in labels) input.TextChanged += (sender, e) => preview();
         mode.SelectedIndexChanged += (sender, e) => preview();
@@ -1008,13 +1018,6 @@ sealed class FrameMeter : ApplicationContext
         uint id;
         if (target == IntPtr.Zero || Native.GetWindowThreadProcessId(target, out id) == 0 || id == 0)
             return null;
-        try {
-            using (var process = Process.GetProcessById((int)id)) {
-                if (process.Id == Process.GetCurrentProcess().Id) return null;
-                return process.ProcessName + ".exe";
-            }
-        } catch (ArgumentException) { return null; }
-        catch (InvalidOperationException) { return null; }
-        catch (System.ComponentModel.Win32Exception) { return null; }
+        return WindowProcessMap.ExecutableName(id);
     }
 }

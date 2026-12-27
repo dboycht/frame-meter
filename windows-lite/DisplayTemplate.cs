@@ -27,6 +27,7 @@ internal sealed class OverlayRow
 internal sealed class LiveMetrics
 {
     internal string CapturedApplication;
+    internal string CaptureTarget;
     internal double? Cpu, Fps, Low, Ram, Gpu;
     internal ulong? RamUsed, RamTotal, Dedicated, Shared;
 }
@@ -58,7 +59,8 @@ internal sealed class DisplayTemplate
         new Placeholder("ram_capacity", UiLanguage.Text("已用系统内存 / 总量")),
         new Placeholder("vram", UiLanguage.Text("已用专用显存")),
         new Placeholder("shared_vram", UiLanguage.Text("已用共享显存")),
-        new Placeholder("game", UiLanguage.Text("当前采集目标（窗口名或进程名）"))
+        new Placeholder("game", UiLanguage.Text("当前采集目标（窗口名或进程名）")),
+        new Placeholder("target", UiLanguage.Text("当前捕获的程序名"))
     };
     static readonly string[] MacMetrics = { "battery", "disk", "down", "up" };
     internal const string DefaultText = "CPU: {cpu} GPU: {gpu}\r\nFPS: {fps_number} 1% Low: {low}\r\nRAM: {ram} DRAM: {vram}";
@@ -124,6 +126,7 @@ internal sealed class DisplayTemplate
             { "gpu", Numeric("GPU", data.Gpu, "%", 100) },
             { "vram", Capacity(UiLanguage.Text("显存"), data.Dedicated) },
             { "shared_vram", Capacity(UiLanguage.Text("共享显存"), data.Shared) },
+            { "target", Plain("Target", string.IsNullOrEmpty(data.CaptureTarget) ? "—" : data.CaptureTarget) },
             { "game", Plain(UiLanguage.Text("游戏"), string.IsNullOrEmpty(data.CapturedApplication ?? options.ProcessName)
                 ? "—" : data.CapturedApplication ?? options.ProcessName) }
         };
@@ -152,6 +155,7 @@ internal sealed class DisplayTemplate
                     ItemColor = alert ? item.AlertColor ?? Color.FromArgb(255, 117, 98).ToArgb() : item.Color,
                     Alert = alert, History = series });
             }
+            AddTarget(result, values["target"]);
             return result;
         }
         if (!string.IsNullOrWhiteSpace(options.DisplayText)) {
@@ -167,6 +171,7 @@ internal sealed class DisplayTemplate
                 result.Add(new OverlayRow { Label = "", Value = value,
                     Graphable = meter != null, Proportion = meter == null ? null : meter.Proportion });
             }
+            AddTarget(result, values["target"]);
             return result;
         }
 
@@ -181,6 +186,11 @@ internal sealed class DisplayTemplate
         return new KeyValuePair<string, string>(key, label ?? "");
     }
 
+    void AddTarget(List<OverlayRow> rows, OverlayRow row)
+    {
+        if (options.ShowCaptureTarget && !Uses("target")) rows.Add(row);
+    }
+
     static IEnumerable<KeyValuePair<string, string>> AutomaticItems(DisplayProfile options)
     {
         if (options.Cpu) yield return Item("cpu", options.CpuLabel);
@@ -191,6 +201,7 @@ internal sealed class DisplayTemplate
         if (options.Gpu) yield return Item("gpu", "GPU");
         if (options.DedicatedGpuMemory) yield return Item("vram", UiLanguage.Text("显存"));
         if (options.SharedGpuMemory) yield return Item("shared_vram", UiLanguage.Text("共享显存"));
+        if (options.ShowCaptureTarget) yield return Item("target", "Target");
     }
 
     internal static string AutomaticText(DisplayProfile options)
