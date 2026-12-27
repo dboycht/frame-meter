@@ -47,7 +47,11 @@ internal sealed class DisplayTemplate
     internal const int MaxRows = 12;
     static readonly Regex Tokens = new Regex(@"\{\{|\}\}|\{([a-zA-Z][a-zA-Z0-9_]*)(?::([0-8]))?\}", RegexOptions.Compiled);
     internal const string WidthHint = "数字占位符可用 {fps_number:3} 设置整数位宽，支持 0–8，0 为自然宽度。";
-    static int DefaultDigits(string key) { return key.StartsWith("fps", StringComparison.OrdinalIgnoreCase) ? 3 : 2; }
+    static int DefaultDigits(string key)
+    {
+        return key.StartsWith("fps", StringComparison.OrdinalIgnoreCase) ||
+            key.Equals("cpu", StringComparison.OrdinalIgnoreCase) || key.Equals("gpu", StringComparison.OrdinalIgnoreCase) ? 3 : 2;
+    }
     internal sealed class Placeholder
     {
         internal readonly string Key;

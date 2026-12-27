@@ -149,19 +149,19 @@ static class DisplayTests
 
     static void CheckNumericWidths()
     {
-        var options = new Options { DisplayText = "FPS: {fps_number} CPU: {cpu} Low: {low:4} {gpu:0} {{fps:3}}" };
+        var options = new Options { DisplayText = "FPS: {fps_number} CPU: {CPU} Low: {low:4} {gpu} {gpu:0} {{fps:3}}" };
         var template = new DisplayTemplate(options);
         Check(template.Uses("fps_number") && template.Uses("cpu") && template.Uses("low") && template.Uses("gpu") &&
             template.UnknownTokens().Length == 0, "Digit-width suffixes preserve metric dependencies");
         foreach (double fps in new[] { 7d, 54d, 108d, 1234d }) {
             var row = template.Render(new LiveMetrics { Fps = fps, Cpu = 8, Low = 26, Gpu = 4 }).Single();
-            Check(row.Fields.Select(field => field.Digits).SequenceEqual(new[] { 3, 2, 4 }) &&
+            Check(row.Fields.Select(field => field.Digits).SequenceEqual(new[] { 3, 3, 4, 3 }) &&
                 row.Fields.Select(field => row.Value.Substring(field.Start, field.Length))
-                    .SequenceEqual(new[] { fps.ToString("F0"), "8%", "26 FPS" }) && row.Text.EndsWith("4% {fps:3}"),
+                    .SequenceEqual(new[] { fps.ToString("F0"), "8%", "26 FPS", "4%" }) && row.Text.EndsWith("4% 4% {fps:3}"),
                 "Minimum width leaves full readings and literal text intact");
         }
         var automatic = new DisplayTemplate(new Options()).Render(new LiveMetrics()).ToArray();
-        Check(automatic.Select(row => row.Fields.Single().Digits).SequenceEqual(new[] { 2, 3, 2 }),
+        Check(automatic.Select(row => row.Fields.Single().Digits).SequenceEqual(new[] { 3, 3, 2 }),
             "Automatic metrics reserve digit width even before samples arrive");
         options.UseItems = true;
         options.Items.Add(new DisplayItem { Template = "{fps_number:4}", ThresholdRule = ThresholdRule.AtLeast, Threshold = 8 });
