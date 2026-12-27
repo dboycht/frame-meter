@@ -239,10 +239,21 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
 
     @objc private func showAbout() {
         activate()
-        NSApp.orderFrontStandardAboutPanel(options: [
-            .applicationName: "Frame Meter Lite",
-            .credits: NSAttributedString(string: "原生 macOS 性能浮窗")
-        ])
+        let alert = aboutAlert()
+        if alert.runModal() == .alertSecondButtonReturn { NSWorkspace.shared.open(Self.repositoryURL) }
+    }
+
+    private static let repositoryURL = URL(string: "https://github.com/dboycht/frame-meter")!
+
+    private func aboutAlert() -> NSAlert {
+        let alert = NSAlert()
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        alert.messageText = ["Frame Meter Lite", version].filter { !$0.isEmpty }.joined(separator: " ")
+        alert.informativeText = "原生 macOS 性能浮窗\n作者  Mizuki（@dboycht）\n项目仓库  \(Self.repositoryURL.absoluteString)"
+        alert.icon = NSApp.applicationIconImage
+        alert.addButton(withTitle: "关闭")
+        alert.addButton(withTitle: "打开 GitHub 仓库")
+        return alert
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
@@ -280,7 +291,9 @@ final class FrameMeterApp: NSObject, NSApplicationDelegate {
             var health = Preferences()
             health.metrics = [.thermal, .swap, .power]
             nativeSettings.preview.show(health, rows: Template.rows(health, sample: sample))
+            let about = self.aboutAlert()
             let valid = initial.memoryTotal != nil && sample.cpu != nil && size > 0 &&
+                about.informativeText.contains("Mizuki") && about.buttons.count == 2 &&
                 self.panel?.ignoresMouseEvents == true && self.statusItem?.menu?.items.count == 5 && metrics.count == 3 &&
                 self.renderSmokeStyles(metrics, initial: initial, second: sample)
             if valid { print("GUI smoke: menu/settings constructed; legacy and mixed styles rendered offscreen; click-through configured; live CPU/RAM sampled.") }

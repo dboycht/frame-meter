@@ -199,6 +199,19 @@ internal sealed class SettingsShell : Form
         string version = info == null ? assembly.GetName().Version.ToString(3) : info.InformationalVersion;
         Row(table, "", new Label { Text = "Frame Meter Lite  " + version, Font = titleFont, AutoSize = true });
         Row(table, "", new Label { Text = "Windows x64 游戏帧率与系统性能浮窗", ForeColor = Muted, AutoSize = true });
+        Row(table, "作者", new Label { Text = "Mizuki（@dboycht）", AutoSize = true });
+        const string repository = "https://github.com/dboycht/frame-meter";
+        var source = new LinkLabel { Text = repository, AutoSize = true, LinkColor = Accent, TabStop = true };
+        source.LinkClicked += (sender, args) => {
+            try {
+                using (var browser = System.Diagnostics.Process.Start(
+                    new System.Diagnostics.ProcessStartInfo(repository) { UseShellExecute = true })) { }
+            } catch (System.ComponentModel.Win32Exception) {
+                MessageBox.Show(this, "无法打开浏览器。仓库地址：\n" + repository, "Frame Meter Lite",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        };
+        Row(table, "项目仓库", source);
         Row(table, "", new Label { Text = "帧率采集由 Intel PresentMon 提供。", ForeColor = Muted, AutoSize = true });
     }
 

@@ -1,6 +1,12 @@
 # Frame Meter
 
+**轻量级帧率显示工具**
+
+你厌倦了那些广告肆意的软件了吗？我们的 Frame Meter Lite 完美解决你的痛点！把游戏帧率、CPU、GPU 和内存占用放进一个可自定义的小浮窗，解压即用，没有广告。
+
 Frame Meter 是一个支持鼠标穿透的桌面性能浮窗。Windows 显示指定游戏实际送到屏幕上的帧率，以及系统 CPU 和内存用量。macOS 和 Linux 显示 CPU 和内存用量。
+
+作者：[Mizuki（@dboycht）](https://github.com/dboycht)
 
 ## 打开和使用
 
